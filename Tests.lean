@@ -1,0 +1,630 @@
+import Agricola
+import Lean.Data.Json
+
+open Agricola
+open Lean (Json toJson fromJson?)
+
+structure TestCtx where
+  passed : IO.Ref Nat
+  failed : IO.Ref Nat
+
+private def assertTrue (ctx : TestCtx) (label : String) (cond : Bool) : IO Unit := do
+  if cond then
+    ctx.passed.modify (· + 1)
+  else
+    ctx.failed.modify (· + 1)
+    IO.eprintln s!"[FAIL] {label}"
+
+private def assertEq {α : Type} [BEq α] [Repr α] (ctx : TestCtx) (label : String)
+    (actual expected : α) : IO Unit := do
+  if actual == expected then
+    ctx.passed.modify (· + 1)
+  else
+    ctx.failed.modify (· + 1)
+    IO.eprintln s!"[FAIL] {label}: expected {reprStr expected}, got {reprStr actual}"
+
+private def assertOk {α ε : Type} [Repr ε] (ctx : TestCtx) (label : String)
+    (r : Except ε α) : IO (Option α) := do
+  match r with
+  | .ok v    => ctx.passed.modify (· + 1); pure (some v)
+  | .error e => ctx.failed.modify (· + 1); IO.eprintln s!"[FAIL] {label}: unexpected error {reprStr e}"; pure none
+
+private def assertErr {α ε : Type} [Repr α] (ctx : TestCtx) (label : String)
+    (r : Except ε α) (pred : ε → Bool := fun _ => true) : IO Unit := do
+  match r with
+  | .ok v    => ctx.failed.modify (· + 1); IO.eprintln s!"[FAIL] {label}: expected error, got ok {reprStr v}"
+  | .error e =>
+    if pred e then
+      ctx.passed.modify (· + 1)
+    else
+      ctx.failed.modify (· + 1)
+      IO.eprintln s!"[FAIL] {label}: unexpected error variant"
+
+private def containsSubstr (s sub : String) : Bool :=
+  (s.splitOn sub).length > 1
+
+private def runActions (st : GameState) (actions : List Action) : Except GameError GameState :=
+  actions.foldlM step st
+
+private def p0 : PlayerId := ⟨0, by decide⟩
+private def p1 : PlayerId := ⟨1, by decide⟩
+private def p2 : PlayerId := ⟨2, by decide⟩
+private def p3 : PlayerId := ⟨3, by decide⟩
+private def p4 : PlayerId := ⟨4, by decide⟩
+private def c01 : Coord := ⟨⟨0, by decide⟩, ⟨1, by decide⟩⟩
+private def c20 : Coord := ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩
+private def c23 : Coord := ⟨⟨2, by decide⟩, ⟨3, by decide⟩⟩
+
+private def testInitAndShuffle (ctx : TestCtx) : IO Unit := do
+  let init := GameState.init5p
+  assertEq ctx "init round" init.round 1
+  assertEq ctx "init startPlayer" init.startPlayer p0
+  assertEq ctx "init P0 food" init.players[0]!.supply.food 2
+  assertEq ctx "init P1 food" init.players[1]!.supply.food 3
+  assertEq ctx "init P4 food" init.players[4]!.supply.food 3
+  assertEq ctx "init P0 score" init.players[0]!.score (-14)
+  assertEq ctx "init open spaces count" init.spaces.size 17
+  assertEq ctx "init major count" init.availableMajors.length 10
+
+  for seed in [0, 1, 7, 42, 999] do
+    let deck := shuffleRoundDeck seed
+    assertEq ctx s!"shuffle deck length (seed={seed})" deck.size 14
+    let stage1Expected := stageCards ⟨0, by decide⟩
+    let stage1Actual := deck.toList.take 4
+    assertTrue ctx s!"shuffle stage1 members (seed={seed})"
+      (stage1Expected.all stage1Actual.contains && stage1Actual.all stage1Expected.contains)
+    assertEq ctx s!"shuffle stage6 card (seed={seed})" deck[13]! .roundRenovation2
+
+private def testStateMachineAndErrors (ctx : TestCtx) : IO Unit := do
+  let init := GameState.init5p
+  -- Boundary errors on initial state
+  assertErr ctx "out-of-turn error" (step init (.placeWorker p1 .wood4)) fun e =>
+    match e with | .notYourTurn e1 e2 => e1 == p0 && e2 == p1 | _ => false
+  assertErr ctx "unavailable space error" (step init (.placeWorker p0 .roundRenovation2)) fun e =>
+    match e with | .spaceNotAvailable _ => true | _ => false
+  assertErr ctx "R5 growth before R5 rejected"
+    (step init (.placeWorker p0 .occupationOrFamilyFromR5 .familyGrowth)) fun e =>
+    match e with | .roundRequirementNotMet _ 5 1 => true | _ => false
+
+  -- Occupied space error
+  let some s1 ← assertOk ctx "P0 wood4" (step init (.placeWorker p0 .wood4)) | return
+  assertErr ctx "occupied space error" (step s1 (.placeWorker p1 .wood4)) fun e =>
+    match e with | .spaceAlreadyOccupied .wood4 occ => occ == p0 | _ => false
+
+  -- Full Round 1 (10 actions)
+  let r1Acts : List Action := [
+    .placeWorker p0 .wood4,
+    .placeWorker p1 .clay3,
+    .placeWorker p2 .startingPlayerAndMinor,
+    .placeWorker p3 .reedStoneWood,
+    .placeWorker p4 .dayLaborer,
+    .placeWorker p0 .wood3,
+    .placeWorker p1 .plow1Field (.plowField c20),
+    .placeWorker p2 .build1RoomOrTravelingPlayers (.build1RoomOrFood none),
+    .placeWorker p3 .animalMarket5p (.animalMarket .sheep),
+    .placeWorker p4 .take1Grain
+  ]
+  let some st2 ← assertOk ctx "Round 1 completes" (runActions init r1Acts) | return
+  assertEq ctx "R2 round number" st2.round 2
+  assertEq ctx "R2 startPlayer is P2" st2.startPlayer p2
+  assertEq ctx "R2 active phase is P2" st2.phase (.work p2)
+  assertEq ctx "R2 open spaces" st2.spaces.size 18
+  assertEq ctx "R2 P0 wood" st2.players[0]!.supply.wood 7
+  assertEq ctx "R2 P1 fields" st2.players[1]!.farm.fieldCount 1
+  assertEq ctx "R2 P2 food" st2.players[2]!.supply.food 4
+  assertEq ctx "R2 P3 sheep" st2.players[3]!.livestock.sheep 1
+  assertEq ctx "R2 P3 stone" st2.players[3]!.supply.stone 1
+  assertEq ctx "R2 P4 grain" st2.players[4]!.supply.grain 1
+  let sheepAccum := (st2.spaces.find? (·.id == .roundSheep)).get!.accumulated
+  assertEq ctx "R2 roundSheep accumulated to 2" sheepAccum 2
+
+  -- Family growth without empty room / at limit 5
+  let fgState : GameState := { init with spaces := init.spaces.push { id := .roundFamilyGrowth } |>.push { id := .roundFamilyNoRoom } }
+  assertErr ctx "family growth requires empty room"
+    (step fgState (.placeWorker p0 .roundFamilyGrowth .familyGrowth)) fun e =>
+    match e with | .noEmptyRoomForFamilyGrowth => true | _ => false
+  let fullFamState : GameState := { fgState with
+    players := fgState.players.modify 0 (fun p => { p with familyMembers := 5 }) }
+  assertErr ctx "family limit 5 enforced"
+    (step fullFamState (.placeWorker p0 .roundFamilyNoRoom .familyGrowth)) fun e =>
+    match e with | .familyLimitReached => true | _ => false
+
+private def testPastureAndGeometry (ctx : TestCtx) : IO Unit := do
+  let init := GameState.init5p
+  let r1Acts : List Action := [
+    .placeWorker p0 .wood4,
+    .placeWorker p1 .clay3,
+    .placeWorker p2 .startingPlayerAndMinor,
+    .placeWorker p3 .reedStoneWood,
+    .placeWorker p4 .dayLaborer,
+    .placeWorker p0 .wood3,
+    .placeWorker p1 .plow1Field (.plowField c20),
+    .placeWorker p2 .build1RoomOrTravelingPlayers (.build1RoomOrFood none),
+    .placeWorker p3 .animalMarket5p (.animalMarket .sheep),
+    .placeWorker p4 .take1Grain
+  ]
+  let some st2 ← assertOk ctx "pasture R1" (runActions init r1Acts) | return
+  let some stP0 ← assertOk ctx "pasture R2 prefix"
+    (runActions st2 [.placeWorker p2 .roundSheep, .placeWorker p3 .dayLaborer, .placeWorker p4 .clay3]) | return
+
+  -- Livestock clamped to 1 pet slot without pasture
+  assertEq ctx "P2 sheep clamped to pet slot" stP0.players[2]!.livestock.sheep 1
+
+  -- 6 invalid fence patterns
+  assertErr ctx "empty fence list rejected"
+    (step stP0 (.placeWorker p0 .roundFences (.buildFences [])))
+  let e23Top : FenceEdge := .horiz ⟨2, by decide⟩ ⟨3, by decide⟩
+  assertErr ctx "duplicate fence edge rejected"
+    (step stP0 (.placeWorker p0 .roundFences (.buildFences [e23Top, e23Top])))
+  assertErr ctx "unclosed single edge rejected"
+    (step stP0 (.placeWorker p0 .roundFences (.buildFences [e23Top])))
+  let aroundRoom : List FenceEdge := [
+    .horiz ⟨0, by decide⟩ ⟨0, by decide⟩,
+    .horiz ⟨1, by decide⟩ ⟨0, by decide⟩,
+    .vert  ⟨0, by decide⟩ ⟨0, by decide⟩,
+    .vert  ⟨0, by decide⟩ ⟨1, by decide⟩
+  ]
+  assertErr ctx "fence enclosing room rejected"
+    (step stP0 (.placeWorker p0 .roundFences (.buildFences aroundRoom)))
+  -- 2x2 outer loop (8 edges) + 1 internal dead-end fence
+  let deadEnd2x2 : List FenceEdge := [
+    .horiz ⟨1, by decide⟩ ⟨3, by decide⟩,
+    .horiz ⟨1, by decide⟩ ⟨4, by decide⟩,
+    .horiz ⟨3, by decide⟩ ⟨3, by decide⟩,
+    .horiz ⟨3, by decide⟩ ⟨4, by decide⟩,
+    .vert  ⟨1, by decide⟩ ⟨3, by decide⟩,
+    .vert  ⟨2, by decide⟩ ⟨3, by decide⟩,
+    .vert  ⟨1, by decide⟩ ⟨5, by decide⟩,
+    .vert  ⟨2, by decide⟩ ⟨5, by decide⟩,
+    .horiz ⟨2, by decide⟩ ⟨3, by decide⟩ -- dead-end protrusion inside 2x2!
+  ]
+  assertErr ctx "internal dead-end fence rejected"
+    (validateFenceLayout Farm.initial deadEnd2x2)
+
+  -- Valid 2-cell pasture (2,3)-(2,4)
+  let pasture2Cells : List FenceEdge := [
+    .horiz ⟨2, by decide⟩ ⟨3, by decide⟩,
+    .horiz ⟨2, by decide⟩ ⟨4, by decide⟩,
+    .horiz ⟨3, by decide⟩ ⟨3, by decide⟩,
+    .horiz ⟨3, by decide⟩ ⟨4, by decide⟩,
+    .vert  ⟨2, by decide⟩ ⟨3, by decide⟩,
+    .vert  ⟨2, by decide⟩ ⟨5, by decide⟩
+  ]
+  let some stFenced ← assertOk ctx "P0 builds valid 2-cell pasture"
+    (step stP0 (.placeWorker p0 .roundFences (.buildFences pasture2Cells))) | return
+  let p0After := stFenced.players[0]!
+  assertEq ctx "P0 wood after 6 fences" p0After.supply.wood 1
+  assertEq ctx "P0 fencesInStock" p0After.fencesInStock 9
+  assertEq ctx "P0 pasture count" p0After.farm.pastureCount 1
+  assertEq ctx "P0 pasture cap" (p0After.farm.pastures.map (·.capacity)) [4]
+  assertEq ctx "P0 unused count" p0After.farm.unusedCount 11
+  assertEq ctx "P0 score after pasture" p0After.score (-10)
+
+  -- Disconnected second pasture at (0,4)
+  let disconnected : List FenceEdge := [
+    .horiz ⟨0, by decide⟩ ⟨4, by decide⟩,
+    .horiz ⟨1, by decide⟩ ⟨4, by decide⟩,
+    .vert  ⟨0, by decide⟩ ⟨4, by decide⟩,
+    .vert  ⟨0, by decide⟩ ⟨5, by decide⟩
+  ]
+  assertErr ctx "disconnected pasture rejected"
+    (validateFenceLayout p0After.farm (p0After.farm.fences.toList ++ disconnected))
+
+  -- Stable doubles capacity 4 -> 8
+  let farmStable := p0After.farm.setCell c23 { p0After.farm.getCell c23 with hasStable := true }
+  assertEq ctx "stable doubles pasture cap" (farmStable.pastures.map (·.capacity)) [8]
+  assertEq ctx "fencedStables count" farmStable.fencedStableCount 1
+
+private def testMajorsSowBakeRenovateHarvest (ctx : TestCtx) : IO Unit := do
+  let init := GameState.init5p
+  let richP0 : PlayerState := {
+    init.players[0]! with
+    supply := { wood := 6, clay := 10, reed := 3, stone := 12, food := 3, grain := 3, vegetable := 1 }
+    farm := Farm.initial.setCell c20 { tile := .field none, hasStable := false }
+  }
+  let baseSt : GameState := {
+    init with
+    round := 4
+    players := init.players.set! 0 richP0
+    spaces := #[
+      { id := .roundMajorOrMinor },
+      { id := .roundSowAndBake },
+      { id := .roundRenovation1 },
+      { id := .roundRenovation2 },
+      { id := .dayLaborer }
+    ]
+  }
+  let reopen (st : GameState) : GameState :=
+    { st with
+      phase := .work p0
+      spaces := st.spaces.map (fun sp => { sp with occupants := [] })
+      players := st.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+
+  let some s1 ← assertOk ctx "buy fireplace2"
+    (step baseSt (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .fireplace2 }))) | return
+  assertEq ctx "fireplace2 clay" s1.players[0]!.supply.clay 8
+
+  let some s2 ← assertOk ctx "upgrade fireplace2 -> cookingHearth4"
+    (step (reopen s1) (.placeWorker p0 .roundMajorOrMinor
+      (.buyMajor { id := .cookingHearth4, upgradeFrom := some .fireplace2 }))) | return
+  assertTrue ctx "fireplace2 returned on upgrade" (s2.availableMajors.contains .fireplace2)
+  assertEq ctx "upgrade free clay unchanged" s2.players[0]!.supply.clay 8
+
+  let some s3 ← assertOk ctx "buy well"
+    (step (reopen s2) (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .well }))) | return
+  assertEq ctx "well scheduled 5 rounds" s3.players[0]!.scheduledFood [(5, 1), (6, 1), (7, 1), (8, 1), (9, 1)]
+
+  -- Duplicate bake device rejected
+  assertErr ctx "duplicate bake improvement rejected"
+    (step (reopen s3) (.placeWorker p0 .roundSowAndBake (.sowAndBake [] [(.cookingHearth4, 1), (.cookingHearth4, 1)])))
+
+  let some s4 ← assertOk ctx "sow + bake"
+    (step (reopen s3) (.placeWorker p0 .roundSowAndBake (.sowAndBake [(c20, .grain)] [(.cookingHearth4, 1)]))) | return
+  assertEq ctx "sow grain=3 on field" (s4.players[0]!.farm.getCell c20).tile (.field (some (.grain, 3)))
+  assertEq ctx "bake cookingHearth4 food" s4.players[0]!.supply.food 6
+  assertEq ctx "grain after sow+bake" s4.players[0]!.supply.grain 1
+
+  let some s5 ← assertOk ctx "renovate wood->clay + pottery"
+    (step (reopen s4) (.placeWorker p0 .roundRenovation1 (.renovateAndMajor (some { id := .pottery })))) | return
+  assertEq ctx "house renovated to clay" s5.players[0]!.farm.houseType .clay
+  assertEq ctx "clay after reno+pottery" s5.players[0]!.supply.clay 4
+
+  let some s5b ← assertOk ctx "renovate clay->stone"
+    (step (reopen s5) (.placeWorker p0 .roundRenovation2 .none)) | return
+  assertEq ctx "house renovated to stone" s5b.players[0]!.farm.houseType .stone
+  assertErr ctx "stone house cannot renovate again"
+    (step (reopen s5b) (.placeWorker p0 .roundRenovation2 .none))
+
+  -- ClayOven bake limit > 1 rejected
+  assertErr ctx "clayOven bake > 1 rejected"
+    (step (reopen s5b) (.placeWorker p0 .roundMajorOrMinor
+      (.buyMajor { id := .clayOven, immediateBake := [(.clayOven, 2)] })))
+
+  let some s6 ← assertOk ctx "buy clayOven + immediate bake 1"
+    (step (reopen s5b) (.placeWorker p0 .roundMajorOrMinor
+      (.buyMajor { id := .clayOven, immediateBake := [(.clayOven, 1)] }))) | return
+  assertEq ctx "clayOven food" s6.players[0]!.supply.food 11
+  assertEq ctx "clayOven grain" s6.players[0]!.supply.grain 0
+
+  -- Trigger harvest
+  let s6Ready := { s6 with
+    phase := .work p0
+    players := s6.players.map (fun p => { p with availableWorkers := if p.id == p0 then 1 else 0 }) }
+  let some sHarv ← assertOk ctx "enter harvest" (step s6Ready (.placeWorker p0 .dayLaborer)) | return
+  assertEq ctx "harvestFeeding phase" sHarv.phase (.harvestFeeding p0)
+  assertEq ctx "harvested 1 grain" sHarv.players[0]!.supply.grain 1
+  assertEq ctx "field remaining 2" (sHarv.players[0]!.farm.getCell c20).tile (.field (some (.grain, 2)))
+
+  let some sWs ← assertOk ctx "pottery harvest convert" (step sHarv (.useWorkshopHarvest p0 .pottery)) | return
+  assertEq ctx "pottery clay decremented" sWs.players[0]!.supply.clay 0
+  assertEq ctx "pottery food gained" sWs.players[0]!.supply.food 15
+  assertErr ctx "pottery double use in same harvest rejected" (step sWs (.useWorkshopHarvest p0 .pottery))
+
+  let some sR5 ← assertOk ctx "confirm all feeding"
+    (runActions sWs [.confirmFeeding p0, .confirmFeeding p1, .confirmFeeding p2, .confirmFeeding p3, .confirmFeeding p4]) | return
+  assertEq ctx "round 5 after harvest" sR5.round 5
+  assertEq ctx "P0 food after -4 feed +1 well" sR5.players[0]!.supply.food 12
+  assertEq ctx "P1 begging cards (3 food - 4 req)" sR5.players[1]!.beggingCards 1
+  assertEq ctx "remaining well rounds" sR5.players[0]!.scheduledFood [(6, 1), (7, 1), (8, 1), (9, 1)]
+
+private def testCardDslHooksAndDraft (ctx : TestCtx) : IO Unit := do
+  -- Draft rotation (2 picks)
+  let occPool := [159, 181, 202, 249, 159, 181, 202, 249, 159, 181]
+  let minorPool := [11, 18, 54, 58, 337, 11, 18, 54, 58, 337]
+  let d0 := GameState.init5pWithCards occPool minorPool 123 true
+  assertEq ctx "draft starts in phase draft 1" d0.phase (.draft 1)
+  let pick1 := [p0, p1, p2, p3, p4].map fun pid =>
+    let pl := d0.players[pid.val]!
+    .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
+  let some d1 ← assertOk ctx "draft round 1" (runActions d0 pick1) | return
+  assertEq ctx "draft round 2" d1.phase (.draft 2)
+  let pick2 := [p0, p1, p2, p3, p4].map fun pid =>
+    let pl := d1.players[pid.val]!
+    .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
+  let some dDone ← assertOk ctx "draft round 2 finishes" (runActions d1 pick2) | return
+  assertEq ctx "post-draft phase work 0" dDone.phase (.work p0)
+  assertEq ctx "post-draft P0 occ count" dDone.players[0]!.handOccupations.length 2
+
+  -- Card prereq failure: Quarry (54) requires 2 occupations
+  let base := GameState.init5p
+  let sSetup : GameState := {
+    base with
+    spaces := base.spaces.push { id := .roundMajorOrMinor } |>.push { id := .roundSowAndBake }
+    players := base.players
+      |>.modify 0 (fun p => { p with
+        handOccupations := [159, 202]
+        handMinors := [11, 337, 18, 54, 58]
+        supply := { p.supply with wood := 10, reed := 4, food := 5, grain := 1, vegetable := 1 } })
+      |>.modify 1 (fun p => { p with supply := { p.supply with wood := 5, reed := 2, food := 3 } })
+      |>.modify 2 (fun p => { p with
+        playedOccupations := [249]
+        handOccupations := [181]
+        familyMembers := 4
+        availableWorkers := 2
+        supply := { p.supply with food := 3 } })
+  }
+  assertErr ctx "Quarry prereq 2 occs enforced"
+    (step sSetup (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 54 })))
+
+  -- Head of Family (159) space sharing
+  let some sOcc ← assertOk ctx "play occ 159" (step sSetup (.placeWorker p0 .occupationBasic (.playOccupation 159))) | return
+  assertEq ctx "1st occupation fee-free" sOcc.players[0]!.supply.food 5
+  let some sRoomP1 ← assertOk ctx "P1 build room" (step sOcc (.placeWorker p1 .buildRoomsOrStables (.buildRoomsAndStables [c01] []))) | return
+  assertErr ctx "non-159 blocked from sharing"
+    (step sRoomP1 (.placeWorker p2 .buildRoomsOrStables (.buildRoomsAndStables [c20] [])))
+  let some sShared ← assertOk ctx "P0 shares with 159"
+    (step { sRoomP1 with phase := .work p0 } (.placeWorker p0 .buildRoomsOrStables (.buildRoomsAndStables [c01] []))) | return
+  assertEq ctx "shared occupants list" ((sShared.spaces.find? (·.id == .buildRoomsOrStables)).get!.occupants) [p1, p0]
+
+  -- Field (11) passLeft + self PendingChoice
+  let sFieldReady := { sShared with
+    phase := .work p0
+    players := sShared.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+  let some sFieldChoice ← assertOk ctx "play Field 11"
+    (step sFieldReady (.placeWorker p0 .startingPlayerAndMinor (.startingPlayer (some { cardId := 11 })))) | return
+  assertTrue ctx "Field 11 passed left to P1" (sFieldChoice.players[1]!.handMinors.contains 11)
+  assertTrue ctx "Field 11 not in P0 playedMinors" (!sFieldChoice.players[0]!.playedMinors.contains 11)
+  let some sAfterField ← assertOk ctx "resolve Field plow" (step sFieldChoice (.resolveChoice p0 (.plowCoord c20))) | return
+  assertEq ctx "Field 11 plowed 1 field" sAfterField.players[0]!.farm.fieldCount 1
+
+  -- Quarry (54) + Seasonal Worker (202) R6 choice
+  let sR6 : GameState := { sAfterField with
+    round := 6
+    phase := .work p0
+    players := sAfterField.players.modify 0 (fun p => { p with
+      playedOccupations := 202 :: p.playedOccupations
+      playedMinors := 54 :: p.playedMinors
+      availableWorkers := 2 }) }
+  let some sDayL ← assertOk ctx "R6 dayLaborer choice" (step sR6 (.placeWorker p0 .dayLaborer)) | return
+  let some sDayLDone ← assertOk ctx "resolve Seasonal Worker veg" (step sDayL (.resolveChoice p0 (.chooseResource .vegetable))) | return
+  assertEq ctx "Quarry +3 stone" sDayLDone.players[0]!.supply.stone 3
+  assertEq ctx "Seasonal Worker +1 veg" sDayLDone.players[0]!.supply.vegetable 2
+
+  -- Puppeteer (249) opponent-turn interrupt + Cook (181)
+  let sTPReady := { sDayLDone with
+    phase := .work p0
+    spaces := sDayLDone.spaces.map (fun sp => { sp with occupants := [] })
+    players := sDayLDone.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+  let some sPupPrompt ← assertOk ctx "Traveling Players triggers Puppeteer"
+    (step sTPReady (.placeWorker p0 .build1RoomOrTravelingPlayers (.build1RoomOrFood none))) | return
+  let promptedIsP2 := match sPupPrompt.phase with | .awaitingChoice pr => pr.player == p2 && pr.sourceCard == 249 | _ => false
+  assertTrue ctx "Puppeteer prompt targets P2" promptedIsP2
+  let some sPupDone ← assertOk ctx "P2 plays Cook via Puppeteer"
+    (step sPupPrompt (.resolveChoice p2 (.playOccupation 181))) | return
+  assertEq ctx "Cook reduces 4-adult food 8->6" sPupDone.players[2]!.effectiveRequiredFood 6
+  assertEq ctx "Puppeteer resumes P1 turn" sPupDone.phase (.work p1)
+
+  -- Clay Deposit (337) dynamic cardSpace
+  let sCDReady := { sPupDone with
+    phase := .work p0
+    players := sPupDone.players.modify 0 (fun p => { p with availableWorkers := 3 }) }
+  let some sCD1 ← assertOk ctx "play Clay Deposit 337"
+    (step sCDReady (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 337 }))) | return
+  assertTrue ctx "cardSpace 337 added" (sCD1.spaces.any (fun sp => sp.id == .cardSpace 337 p0))
+  let p0Food0 := sCD1.players[0]!.supply.food
+  let some sCD2 ← assertOk ctx "P1 uses Clay Deposit 337" (step sCD1 (.placeWorker p1 (.cardSpace 337 p0))) | return
+  assertEq ctx "P1 gets 5 clay" sCD2.players[1]!.supply.clay 5
+  assertEq ctx "P0 gets 1 food fee" sCD2.players[0]!.supply.food (p0Food0 + 1)
+  let some sCD3 ← assertOk ctx "P0 uses own Clay Deposit 337"
+    (step { sCD2 with phase := .work p0, spaces := sCD2.spaces.map (fun sp => { sp with occupants := [] }) }
+      (.placeWorker p0 (.cardSpace 337 p0))) | return
+  let some sCD4 ← assertOk ctx "P0 chooses +2 bonus pts" (step sCD3 (.resolveChoice p0 (.takeClayOrPoints true))) | return
+  assertEq ctx "P0 bonusPointsEarned=2" sCD4.players[0]!.bonusPointsEarned 2
+
+  -- Animal Yard (58) capacity
+  let p0Yard := { sCD4.players[0]! with playedMinors := 58 :: sCD4.players[0]!.playedMinors }
+  assertTrue ctx "AnimalYard allows 3 sheep" (canAccommodateWithMods p0Yard.capacityMods Farm.initial { sheep := 3 })
+  assertTrue ctx "AnimalYard rejects 4 sheep" (!canAccommodateWithMods p0Yard.capacityMods Farm.initial { sheep := 4 })
+
+  -- Beanfield (18) virtual field sow & harvest
+  let sBFReady := { sCD4 with
+    round := 4
+    phase := .work p0
+    spaces := sCD4.spaces.map (fun sp => { sp with occupants := [] })
+    players := sCD4.players.modify 0 (fun p => { p with availableWorkers := 2, supply := { p.supply with wood := 3, vegetable := 1 } }) }
+  let some sBF1 ← assertOk ctx "play Beanfield 18" (step sBFReady (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 18 }))) | return
+  let fieldsBefore := sBF1.players[0]!.farm.fieldCount
+  let some sBF2 ← assertOk ctx "sow Beanfield 18"
+    (step { sBF1 with phase := .work p0, spaces := sBF1.spaces.map (fun sp => { sp with occupants := [] }) }
+      (.placeWorker p0 .roundSowAndBake (.sowAndBake [] [] [18]))) | return
+  let sBF3 := { sBF2 with
+    phase := .work p0
+    players := sBF2.players.map (fun p => { p with availableWorkers := if p.id == p0 then 1 else 0 }) }
+  let some sBFHarv ← assertOk ctx "harvest Beanfield 18" (step sBF3 (.placeWorker p0 .dayLaborer)) | return
+  assertEq ctx "Beanfield veg harvested=1" sBFHarv.players[0]!.supply.vegetable 1
+  assertEq ctx "Beanfield remaining=1" (sBFHarv.players[0]!.cardStates.find? (·.cardId == 18)).get!.virtualFields.head!.remaining 1
+  assertEq ctx "Beanfield does not add farm field" sBFHarv.players[0]!.farm.fieldCount fieldsBefore
+
+private def testJsonRpcAndPrivacy (ctx : TestCtx) : IO Unit := do
+  -- Round-trip init -> step -> view
+  let initJsonStr := handleJsonRequest "{\"cmd\":\"init\",\"seed\":42}"
+  let some initJ ← assertOk ctx "parse init json" (Json.parse initJsonStr) | return
+  let some okInit ← assertOk ctx "init ok field" (initJ.getObjValAs? Bool "ok") | return
+  assertTrue ctx "init ok == true" okInit
+  let some stInit ← assertOk ctx "decode init state" (initJ.getObjValAs? GameState "state") | return
+
+  let stepReq := (Json.mkObj [
+    ("cmd", toJson "step"),
+    ("state", toJson stInit),
+    ("action", toJson (Action.placeWorker p0 .wood4))
+  ]).compress
+  let stepRespStr := handleJsonRequest stepReq
+  let some stepJ ← assertOk ctx "parse step json" (Json.parse stepRespStr) | return
+  let some stAfter ← assertOk ctx "decode step state" (stepJ.getObjValAs? GameState "state") | return
+  let some viewAfter ← assertOk ctx "decode view" (stepJ.getObjValAs? GameView "view") | return
+  assertEq ctx "JSON step P0 wood" stAfter.players[0]!.supply.wood 4
+  assertEq ctx "JSON view totalScore" viewAfter.playerViews[0]!.totalScore (-14)
+
+  let viewRespStr := handleJsonRequest ((Json.mkObj [("cmd", toJson "view"), ("state", toJson stAfter)]).compress)
+  let some viewJ ← assertOk ctx "parse view cmd json" (Json.parse viewRespStr) | return
+  let some viewOk ← assertOk ctx "view cmd ok field" (viewJ.getObjValAs? Bool "ok") | return
+  assertEq ctx "view cmd ok" viewOk true
+
+  -- Error envelopes
+  let badRespStr := handleJsonRequest ((Json.mkObj [
+    ("cmd", toJson "step"),
+    ("state", toJson stInit),
+    ("action", toJson (Action.placeWorker p1 .wood4))
+  ]).compress)
+  let some badJ ← assertOk ctx "parse bad turn json" (Json.parse badRespStr) | return
+  let some badOk ← assertOk ctx "bad turn ok field" (badJ.getObjValAs? Bool "ok") | return
+  let some badKind ← assertOk ctx "bad turn kind field" (badJ.getObjValAs? String "kind") | return
+  assertEq ctx "bad turn ok=false" badOk false
+  assertEq ctx "bad turn kind=gameError" badKind "gameError"
+
+  let parseErrStr := handleJsonRequest "{invalid"
+  let some peJ ← assertOk ctx "parse malformed error envelope" (Json.parse parseErrStr) | return
+  let some peKind ← assertOk ctx "malformed kind field" (peJ.getObjValAs? String "kind") | return
+  assertEq ctx "malformed kind=parseError" peKind "parseError"
+
+  -- Privacy boundary test 1: secret IDs in hand & draft must NOT appear in publicView
+  let secretSt : GameState := {
+    stInit with
+    players := stInit.players.modify 0 (fun p => { p with
+      handOccupations := [98765]
+      handMinors := [87654]
+      draftOccPack := [76543]
+      draftMinorPack := [65432] })
+  }
+  let pubStr := (toJson (mkPublicGameView secretSt)).compress
+  let privStr := (toJson (mkPrivateHands secretSt)).compress
+  assertTrue ctx "publicView hides handOccupations" (!containsSubstr pubStr "98765")
+  assertTrue ctx "publicView hides handMinors" (!containsSubstr pubStr "87654")
+  assertTrue ctx "publicView hides draftOccPack" (!containsSubstr pubStr "76543")
+  assertTrue ctx "publicView hides draftMinorPack" (!containsSubstr pubStr "65432")
+  assertTrue ctx "privateHands contains handOccupations" (containsSubstr privStr "98765")
+  assertTrue ctx "privateHands contains draftMinorPack" (containsSubstr privStr "65432")
+
+  -- Privacy boundary test 2: awaitingChoice prompt options masked in publicView, visible in target privateHand
+  let promptSt : GameState := {
+    stInit with
+    phase := .awaitingChoice {
+      id := "secret-puppeteer"
+      player := p2
+      sourceCard := 249
+      description := "choose"
+      options := [.pass, .playOccupation 55555]
+    }
+  }
+  let pubPromptStr := (toJson (mkPublicGameView promptSt)).compress
+  let privP0Str := (toJson (mkPrivateHands promptSt)[0]!).compress
+  let privP2Str := (toJson (mkPrivateHands promptSt)[2]!).compress
+  assertTrue ctx "publicView masks awaitingChoice options" (!containsSubstr pubPromptStr "55555")
+  assertTrue ctx "non-target privateHand lacks prompt options" (!containsSubstr privP0Str "55555")
+  assertTrue ctx "target privateHand contains prompt options" (containsSubstr privP2Str "55555")
+
+private def firstEmptyField (f : Farm) : Option Coord :=
+  allCoords.find? fun c => match (f.getCell c).tile with | .field none => true | _ => false
+
+private def firstOwnedWorkshopWithResource (p : PlayerState) : Option MajorImprovementId :=
+  p.majors.find? fun m =>
+    if p.usedWorkshops.contains m then false
+    else
+      match m.harvestWorkshopSpec with
+      | some (.wood, _) => p.supply.wood ≥ 1
+      | some (.clay, _) => p.supply.clay ≥ 1
+      | some (.reed, _) => p.supply.reed ≥ 1
+      | _               => false
+
+private def autoStep (st : GameState) : Except GameError GameState :=
+  match st.phase with
+  | .gameOver => .error .gameAlreadyOver
+  | .harvestFeeding expected =>
+    let p := st.players[expected.val]!
+    if p.supply.food < p.effectiveRequiredFood then
+      match firstOwnedWorkshopWithResource p with
+      | some ws => step st (.useWorkshopHarvest expected ws)
+      | none    => step st (.confirmFeeding expected)
+    else
+      step st (.confirmFeeding expected)
+  | .draft _ => .error (.invalidOption "autoStep does not handle draft")
+  | .awaitingChoice _ => .error (.invalidOption "autoStep does not handle awaitingChoice")
+  | .work expected =>
+    let p := st.players[expected.val]!
+    let emptyF := firstEmptyField p.farm
+    let sows : List (Coord × CropKind) :=
+      match emptyF with
+      | some c => if p.supply.grain ≥ 1 then [(c, .grain)] else if p.supply.vegetable ≥ 1 then [(c, .vegetable)] else []
+      | none   => []
+    let majorPriority : List MajorImprovementId := [
+      .well, .stoneOven, .clayOven, .pottery, .joinery, .basketmakersWorkshop,
+      .cookingHearth4, .cookingHearth5, .fireplace2, .fireplace3
+    ]
+    let buyActs : List Action := majorPriority.map fun mid =>
+      let immBake := if mid.grantsImmediateBake && p.supply.grain ≥ 1 then [(mid, 1)] else []
+      let upg := if mid.isCookingHearth then p.majors.find? (·.isFireplace) else none
+      .placeWorker expected .roundMajorOrMinor (.buyMajor { id := mid, upgradeFrom := upg, immediateBake := immBake })
+    let bakeActs : List Action :=
+      match p.majors.find? (fun m => m.bakeSpec.isSome) with
+      | some m =>
+        if p.supply.grain ≥ 1 then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [(m, 1)])]
+        else if !sows.isEmpty then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [])]
+        else []
+      | none =>
+        if !sows.isEmpty then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [])] else []
+    let renoActs : List Action := [
+      .placeWorker expected .roundRenovation1 (.renovateAndMajor none),
+      .placeWorker expected .roundRenovation2 (.renovateAndFences [])
+    ]
+    let plowActs : List Action :=
+      (allCoords.filter fun c => let cell := p.farm.getCell c; cell.tile == .empty && !cell.hasStable)
+        |>.map (fun c => .placeWorker expected .plow1Field (.plowField c))
+    let fallbacks : List Action := [
+      .placeWorker expected .dayLaborer,
+      .placeWorker expected .fishing,
+      .placeWorker expected .build1RoomOrTravelingPlayers (.build1RoomOrFood none),
+      .placeWorker expected .wood4,
+      .placeWorker expected .clay3,
+      .placeWorker expected .reedStoneWood,
+      .placeWorker expected .roundStone1,
+      .placeWorker expected .roundStone2,
+      .placeWorker expected .wood3,
+      .placeWorker expected .clay1,
+      .placeWorker expected .reed1,
+      .placeWorker expected .take1Grain,
+      .placeWorker expected .roundVegetable,
+      .placeWorker expected .roundSheep,
+      .placeWorker expected .roundBoar,
+      .placeWorker expected .roundCattle,
+      .placeWorker expected .animalMarket5p (.animalMarket .sheep),
+      .placeWorker expected .startingPlayerAndMinor
+    ]
+    let candidates := buyActs ++ bakeActs ++ renoActs ++ plowActs ++ fallbacks
+    match candidates.findSome? (fun a => match step st a with | .ok st' => some st' | .error _ => none) with
+    | some st' => .ok st'
+    | none     => .error (.invalidOption s!"autoStep stuck at round {st.round}")
+
+private def simulateToEnd (st : GameState) (maxSteps : Nat := 500) : Except GameError GameState :=
+  match maxSteps with
+  | 0     => .error (.invalidOption "simulation exceeded maxSteps")
+  | n + 1 =>
+    match st.phase with
+    | .gameOver => .ok st
+    | _ =>
+      match autoStep st with
+      | .error e => .error e
+      | .ok st'  => simulateToEnd st' n
+
+private def testFull14RoundSimulation (ctx : TestCtx) : IO Unit := do
+  let some stFinal ← assertOk ctx "14-round simulation completes" (simulateToEnd GameState.init5p 500) | return
+  assertEq ctx "final round is 14" stFinal.round 14
+  assertEq ctx "final phase is gameOver" stFinal.phase .gameOver
+  assertEq ctx "all 10 majors purchased" stFinal.availableMajors.length 0
+
+def main : IO UInt32 := do
+  let ctx : TestCtx := {
+    passed := ← IO.mkRef 0
+    failed := ← IO.mkRef 0
+  }
+  testInitAndShuffle ctx
+  testStateMachineAndErrors ctx
+  testPastureAndGeometry ctx
+  testMajorsSowBakeRenovateHarvest ctx
+  testCardDslHooksAndDraft ctx
+  testJsonRpcAndPrivacy ctx
+  testFull14RoundSimulation ctx
+
+  let p ← ctx.passed.get
+  let f ← ctx.failed.get
+  IO.println s!"Tests finished: {p} passed, {f} failed."
+  return if f == 0 then 0 else 1

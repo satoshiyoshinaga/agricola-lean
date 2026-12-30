@@ -65,7 +65,7 @@ structure PublicGameView where
   playerViews     : Array PublicPlayerView
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
-/-- Firestore 本人限定サブコレクション用：各プレイヤー本人にのみ配信する手札・ドラフトビュー -/
+/-- Firestore 本人限定サブコレクション用：各プレイヤー本人にのみ配信する手札・ドラフト・割込プロンプトビュー -/
 structure PrivateHandView where
   player          : PlayerId
   handOccupations : List CardId
@@ -73,6 +73,7 @@ structure PrivateHandView where
   draftOccPack    : List CardId
   draftMinorPack  : List CardId
   draftPicked     : Bool
+  activePrompt    : Option PendingPrompt := none
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- `PlayerState` から描画用 `PlayerView` を構築する -/
@@ -122,11 +123,14 @@ def mkPublicPlayerView (p : PlayerState) : PublicPlayerView :=
     scoreSummary        := summary
     totalScore          := totalScore summary }
 
-/-- `GameState` から公開ゲームビューを構築する -/
+/-- `GameState` から公開ゲームビューを構築する（割込選択肢の非公開手札情報をマスク） -/
 def mkPublicGameView (st : GameState) : PublicGameView :=
-  -- `awaitingChoice` の選択肢に他家の手札職業一覧が含まれる場合もあるため公開時は将来マスク可能
+  let maskedPhase :=
+    match st.phase with
+    | .awaitingChoice pr => .awaitingChoice { pr with options := [] }
+    | other              => other
   { round           := st.round
-    phase           := st.phase
+    phase           := maskedPhase
     startPlayer     := st.startPlayer
     spaces          := st.spaces
     roundDeck       := st.roundDeck
@@ -135,14 +139,18 @@ def mkPublicGameView (st : GameState) : PublicGameView :=
 
 /-- 5人それぞれの本人限定手札ビューを構築する -/
 def mkPrivateHands (st : GameState) : Array PrivateHandView :=
-  st.players.map fun p => {
-    player          := p.id
-    handOccupations := p.handOccupations
-    handMinors      := p.handMinors
-    draftOccPack    := p.draftOccPack
-    draftMinorPack  := p.draftMinorPack
-    draftPicked     := p.draftPicked
-  }
+  st.players.map fun p =>
+    let promptOpt :=
+      match st.phase with
+      | .awaitingChoice pr => if pr.player == p.id then some pr else none
+      | _                  => none
+    { player          := p.id
+      handOccupations := p.handOccupations
+      handMinors      := p.handMinors
+      draftOccPack    := p.draftOccPack
+      draftMinorPack  := p.draftMinorPack
+      draftPicked     := p.draftPicked
+      activePrompt    := promptOpt }
 
 /-- JSON CLI / RPC リクエスト種別 -/
 inductive CliRequest where

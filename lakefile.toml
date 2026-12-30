@@ -1,6 +1,7 @@
 name = "agricola"
 version = "0.1.0"
 defaultTargets = ["agricola"]
+testDriver = "agricola_test"
 
 [[lean_lib]]
 name = "Agricola"
@@ -8,3 +9,7 @@ name = "Agricola"
 [[lean_exe]]
 name = "agricola"
 root = "Main"
+
+[[lean_exe]]
+name = "agricola_test"
+root = "Tests"

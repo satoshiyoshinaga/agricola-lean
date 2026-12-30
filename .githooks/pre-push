@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+# 1. Block forbidden tracked files (.env, data/, GEMINI.md)
+if git ls-files | grep -E '(^|/)\.env(\.local)?$|^data/|(^|/)GEMINI\.md$' >&2; then
+  echo "[pre-push][BLOCKED] Forbidden local-only or copyrighted reference file tracked in git." >&2
+  exit 1
+fi
+
+# 2. Scan all tracked files for secrets / local paths
+BUILTIN_REGEX='(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|AIza[0-9A-Za-z_-]{20,}|ghp_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9]{20,})'
+if git grep -E -n "$BUILTIN_REGEX" -- . ':(exclude).githooks/*' ':(exclude).github/workflows/*' >&2; then
+  echo "[pre-push][BLOCKED] Forbidden secret or local path pattern found in tracked files." >&2
+  exit 1
+fi
+
+DENY_FILE="$REPO_ROOT/.git/info/deny-patterns"
+if [ -f "$DENY_FILE" ]; then
+  while IFS= read -r pat; do
+    [ -z "$pat" ] && continue
+    case "$pat" in \#*) continue ;; esac
+    if git grep -F -n "$pat" -- . ':(exclude).githooks/*' >&2; then
+      echo "[pre-push][BLOCKED] Local deny-pattern '$pat' found in tracked files." >&2
+      exit 1
+    fi
+  done < "$DENY_FILE"
+fi
+
+# 3. Build (checks all Lean 4 proofs) & run automated test suite
+echo "[pre-push] Running lake build && lake test..."
+lake build
+lake test
+
+echo "[pre-push] All checks passed."
