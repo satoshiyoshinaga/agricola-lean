@@ -36,12 +36,14 @@ private def autoStep (st : GameState) : Except GameError GameState :=
   | .gameOver => .error .gameAlreadyOver
   | .harvestFeeding expected =>
     let p := st.players[expected.val]!
-    if p.supply.food < p.requiredFood then
+    if p.supply.food < p.effectiveRequiredFood then
       match firstOwnedWorkshopWithResource p with
       | some ws => step st (.useWorkshopHarvest expected ws)
       | none    => step st (.confirmFeeding expected)
     else
       step st (.confirmFeeding expected)
+  | .draft _ => .error (.invalidOption "autoStep does not handle draft")
+  | .awaitingChoice _ => .error (.invalidOption "autoStep does not handle awaitingChoice")
   | .work expected =>
     let p := st.players[expected.val]!
     let emptyF := firstEmptyField p.farm
@@ -150,43 +152,36 @@ private def runFeatureChecks : IO Unit := do
   let reopenForP0 (st : GameState) : GameState :=
     { st with
       phase := .work p0
-      spaces := st.spaces.map (fun sp => { sp with occupant := none })
+      spaces := st.spaces.map (fun sp => { sp with occupants := [] })
       players := st.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
-  -- 1. Buy fireplace2
   let .ok s1 := step testSt (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .fireplace2 }))
     | IO.println "ERROR: buy fireplace2 failed"; return
   IO.println s!"1. Bought fireplace2 -> P0 majors={reprStr s1.players[0]!.majors}, clay={s1.players[0]!.supply.clay}"
 
-  -- 2. Upgrade fireplace2 -> cookingHearth4 for free (fireplace2 returned to supply)
   let .ok s2 := step (reopenForP0 s1) (.placeWorker p0 .roundMajorOrMinor
       (.buyMajor { id := .cookingHearth4, upgradeFrom := some .fireplace2 }))
     | IO.println "ERROR: upgrade fireplace2->cookingHearth4 failed"; return
   let fpReturned := s2.availableMajors.contains .fireplace2
   IO.println s!"2. Upgraded to cookingHearth4 -> majors={reprStr s2.players[0]!.majors}, fireplace2 returned={fpReturned}, clay unchanged={s2.players[0]!.supply.clay}"
 
-  -- 3. Buy well (schedules 1 food for rounds 5..9)
   let .ok s3 := step (reopenForP0 s2) (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .well }))
     | IO.println "ERROR: buy well failed"; return
   IO.println s!"3. Bought well -> scheduledFood={reprStr s3.players[0]!.scheduledFood}"
 
-  -- 4. Sow grain on (2,0) & bake 1 grain with cookingHearth4 (+3 food)
   let .ok s4 := step (reopenForP0 s3) (.placeWorker p0 .roundSowAndBake (.sowAndBake [(c20, .grain)] [(.cookingHearth4, 1)]))
     | IO.println "ERROR: sowAndBake failed"; return
   IO.println s!"4. Sow+Bake -> cell(2,0)={reprStr (s4.players[0]!.farm.getCell c20).tile}, food={s4.players[0]!.supply.food}, grain={s4.players[0]!.supply.grain}"
 
-  -- 5. Renovate wood -> clay AND buy pottery in one action
   let .ok s5 := step (reopenForP0 s4) (.placeWorker p0 .roundRenovation1
       (.renovateAndMajor (some { id := .pottery })))
     | IO.println "ERROR: renovateAndMajor pottery failed"; return
   IO.println s!"5. Renovate+Pottery -> house={reprStr s5.players[0]!.farm.houseType}, majors={reprStr s5.players[0]!.majors}, clay={s5.players[0]!.supply.clay}"
 
-  -- 6. Buy clayOven with immediate bake (1 grain -> +5 food)
   let .ok s6 := step (reopenForP0 s5) (.placeWorker p0 .roundMajorOrMinor
       (.buyMajor { id := .clayOven, immediateBake := [(.clayOven, 1)] }))
     | IO.println "ERROR: buy clayOven + immediate bake failed"; return
   IO.println s!"6. ClayOven+ImmediateBake -> food={s6.players[0]!.supply.food}, grain={s6.players[0]!.supply.grain}"
 
-  -- 7. Trigger Round 4 Harvest (all workers exhausted -> harvestFeeding -> confirm all -> Round 5 with well food +1)
   let s6Ready := { s6 with
     phase := .work p0
     players := s6.players.map (fun p => { p with availableWorkers := if p.id == p0 then 1 else 0 })
@@ -205,17 +200,166 @@ private def runFeatureChecks : IO Unit := do
   | .ok sR5 =>
     IO.println s!"7c. After Harvest -> Round={sR5.round}, phase={reprStr sR5.phase}, P0 food(after -4 feed +1 well)={sR5.players[0]!.supply.food}, remaining well={reprStr sR5.players[0]!.scheduledFood}"
 
+private def runCardDslChecks : IO Unit := do
+  IO.println "\n=== Step 3-1 Card DSL & Hook Checks ==="
+  let p0 : PlayerId := ⟨0, by decide⟩
+  let p1 : PlayerId := ⟨1, by decide⟩
+  let p2 : PlayerId := ⟨2, by decide⟩
+  let p3 : PlayerId := ⟨3, by decide⟩
+  let p4 : PlayerId := ⟨4, by decide⟩
+  let c20 : Coord := ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩
+  let c01 : Coord := ⟨⟨0, by decide⟩, ⟨1, by decide⟩⟩
+
+  -- 1. Draft rotation + Public/Private View separation
+  let occPool := [159, 181, 202, 249, 159, 181, 202, 249, 159, 181]
+  let minorPool := [11, 18, 54, 58, 337, 11, 18, 54, 58, 337]
+  let d0 := GameState.init5pWithCards occPool minorPool 123 true
+  let pick1 : List Action := [p0, p1, p2, p3, p4].map fun pid =>
+    let pl := d0.players[pid.val]!
+    .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
+  let .ok d1 := runActions d0 pick1
+    | IO.println "ERROR: draft round 1 failed"; return
+  let pick2 : List Action := [p0, p1, p2, p3, p4].map fun pid =>
+    let pl := d1.players[pid.val]!
+    .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
+  let .ok dDone := runActions d1 pick2
+    | IO.println "ERROR: draft round 2 failed"; return
+  let pubV := mkPublicGameView dDone
+  let privH := mkPrivateHands dDone
+  IO.println s!"1. Draft(2 picks) done: phase={reprStr dDone.phase}, publicHandCount={pubV.playerViews[0]!.handOccupationCount}, privateOccs={reprStr privH[0]!.handOccupations}"
+
+  -- 2. Play Occupation (Head of Family No.159) + Minor with passLeft & self PendingChoice (Field No.11)
+  let base := GameState.init5p
+  let sSetup : GameState := {
+    base with
+    players := base.players
+      |>.modify 0 (fun p => { p with
+        handOccupations := [159, 202]
+        handMinors := [11, 337, 18, 54, 58]
+        supply := { p.supply with wood := 10, reed := 4, food := 5, grain := 1, vegetable := 1 } })
+      |>.modify 1 (fun p => { p with supply := { p.supply with wood := 5, reed := 2, food := 3 } })
+      |>.modify 2 (fun p => { p with
+        playedOccupations := [249] -- Puppeteer
+        handOccupations := [181]   -- Cook
+        familyMembers := 4
+        availableWorkers := 2
+        supply := { p.supply with food := 3 } })
+  }
+  let .ok sOcc := step sSetup (.placeWorker p0 .occupationBasic (.playOccupation 159))
+    | IO.println "ERROR: play occupation 159 failed"; return
+  IO.println s!"2a. P0 played occ No.159 (Head of Family): played={reprStr sOcc.players[0]!.playedOccupations}, fee-free food={sOcc.players[0]!.supply.food}"
+
+  -- 3. Space sharing: P1 occupies buildRoomsOrStables, P2 (no 159) rejected, P0 (has 159) shares!
+  let .ok sRoomP1 := step sOcc (.placeWorker p1 .buildRoomsOrStables (.buildRoomsAndStables [c01] []))
+    | IO.println "ERROR: P1 build room failed"; return
+  match step sRoomP1 (.placeWorker p2 .buildRoomsOrStables (.buildRoomsAndStables [⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩] [])) with
+  | .error e => IO.println s!"2b. P2 (no No.159) blocked from sharing: {reprStr e}"
+  | .ok _    => IO.println "ERROR: P2 should not share buildRoomsOrStables"
+  let sP0Again := { sRoomP1 with phase := .work p0 }
+  let .ok sShared := step sP0Again (.placeWorker p0 .buildRoomsOrStables (.buildRoomsAndStables [c01] []))
+    | IO.println "ERROR: P0 (has No.159) failed to share buildRoomsOrStables"; return
+  let bldOccs := (sShared.spaces.find? (·.id == .buildRoomsOrStables)).get!.occupants.map (·.val)
+  IO.println s!"2c. P0 (No.159) shared buildRoomsOrStables -> occupants={bldOccs}"
+
+  -- 4. Play Field (No.11): passLeft to P1 + awaitingChoice plowCoord for P0
+  let sFieldReady := { sShared with
+    phase := .work p0
+    players := sShared.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+  let .ok sFieldChoice := step sFieldReady (.placeWorker p0 .startingPlayerAndMinor (.startingPlayer (some { cardId := 11 })))
+    | IO.println "ERROR: play Field No.11 failed"; return
+  let p1GotField := sFieldChoice.players[1]!.handMinors.contains 11
+  IO.println s!"3a. Played Field(11): phase={reprStr (match sFieldChoice.phase with | .awaitingChoice pr => s!"awaitingChoice(P{pr.player.val}, card={pr.sourceCard})" | _ => "other")}, passedToP1={p1GotField}"
+  let .ok sAfterField := step sFieldChoice (.resolveChoice p0 (.plowCoord c20))
+    | IO.println "ERROR: resolveChoice plowCoord failed"; return
+  IO.println s!"3b. Resolved Field plow -> P0 fields={sAfterField.players[0]!.farm.fieldCount}, resumedPhase={reprStr sAfterField.phase}"
+
+  -- 5. Passive Quarry (54) + Round 6 Seasonal Worker (202) choice on dayLaborer
+  let sR6 : GameState := { sAfterField with
+    round := 6
+    phase := .work p0
+    players := sAfterField.players.modify 0 (fun p => { p with
+      playedOccupations := 202 :: p.playedOccupations
+      playedMinors := 54 :: p.playedMinors
+      availableWorkers := 2 }) }
+  let .ok sDayLChoice := step sR6 (.placeWorker p0 .dayLaborer)
+    | IO.println "ERROR: R6 dayLaborer with 54+202 failed"; return
+  let .ok sDayLDone := step sDayLChoice (.resolveChoice p0 (.chooseResource .vegetable))
+    | IO.println "ERROR: resolveChoice Seasonal Worker failed"; return
+  IO.println s!"4. DayLaborer(R6, Quarry+Seasonal): stone={sDayLDone.players[0]!.supply.stone}, veg={sDayLDone.players[0]!.supply.vegetable}, food={sDayLDone.players[0]!.supply.food}"
+
+  -- 6. Opponent turn interrupt: Puppeteer (No.249) when P0 visits Traveling Players
+  let sTPReady := { sDayLDone with
+    phase := .work p0
+    spaces := sDayLDone.spaces.map (fun sp => { sp with occupants := [] })
+    players := sDayLDone.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+  let .ok sPupPrompt := step sTPReady (.placeWorker p0 .build1RoomOrTravelingPlayers (.build1RoomOrFood none))
+    | IO.println "ERROR: Traveling Players failed"; return
+  let promptPlayerStr := match sPupPrompt.phase with | .awaitingChoice pr => s!"P{pr.player.val}(card={pr.sourceCard})" | _ => "other"
+  let .ok sPupDone := step sPupPrompt (.resolveChoice p2 (.playOccupation 181))
+    | IO.println "ERROR: Puppeteer resolveChoice failed"; return
+  let p2Req := sPupDone.players[2]!.effectiveRequiredFood
+  let p2RawReq := sPupDone.players[2]!.requiredFood
+  IO.println s!"5. Puppeteer interrupt: prompted={promptPlayerStr}, P2 played Cook(181) reqFood={p2Req} (was {p2RawReq}), resumedPhase={reprStr sPupDone.phase}"
+
+  -- 7. Dynamic cardSpace (Clay Deposit 337) + Animal Yard (58) + Beanfield (18) virtual field
+  let sCardSpaceReady := { sPupDone with
+    phase := .work p0
+    spaces := sPupDone.spaces.push { id := .roundMajorOrMinor } |>.push { id := .roundSowAndBake }
+    players := sPupDone.players.modify 0 (fun p => { p with availableWorkers := 3 }) }
+  let .ok sCD1 := step sCardSpaceReady (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 337 }))
+    | IO.println "ERROR: play Clay Deposit 337 failed"; return
+  let hasCS337 := sCD1.spaces.any (fun sp => sp.id == .cardSpace 337 p0)
+  let p0FoodBefore := sCD1.players[0]!.supply.food
+  let .ok sCD2 := step sCD1 (.placeWorker p1 (.cardSpace 337 p0))
+    | IO.println "ERROR: P1 use Clay Deposit 337 failed"; return
+  let .ok sCD3 := step { sCD2 with phase := .work p0, spaces := sCD2.spaces.map (fun sp => { sp with occupants := [] }) }
+      (.placeWorker p0 (.cardSpace 337 p0))
+    | IO.println "ERROR: P0 use own Clay Deposit 337 failed"; return
+  let .ok sCD4 := step sCD3 (.resolveChoice p0 (.takeClayOrPoints true))
+    | IO.println "ERROR: P0 resolve Clay Deposit bonus points failed"; return
+  IO.println s!"6a. ClayDeposit(337): addedSpace={hasCS337}, P1 clay={sCD2.players[1]!.supply.clay}, P0 food({p0FoodBefore}->{sCD2.players[0]!.supply.food}), P0 bonusPts={sCD4.players[0]!.bonusPointsEarned}"
+
+  -- Animal Yard (58): 3 sheep accommodated with 0 pastures (1 pet + 2 card slots)
+  let p0WithYard := { sCD4.players[0]! with playedMinors := 58 :: sCD4.players[0]!.playedMinors }
+  let acc3 := canAccommodateWithMods p0WithYard.capacityMods Farm.initial { sheep := 3 }
+  let acc4 := canAccommodateWithMods p0WithYard.capacityMods Farm.initial { sheep := 4 }
+  IO.println s!"6b. AnimalYard(58) capacity (0 pastures): 3 sheep={acc3}, 4 sheep={acc4}"
+
+  -- Beanfield (18): play -> sow virtual field -> harvest round 4
+  let sBFReady := { sCD4 with
+    round := 4
+    phase := .work p0
+    spaces := sCD4.spaces.map (fun sp => { sp with occupants := [] })
+    players := sCD4.players.modify 0 (fun p => { p with availableWorkers := 2, supply := { p.supply with wood := 3, vegetable := 1 } }) }
+  let .ok sBF1 := step sBFReady (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 18 }))
+    | IO.println "ERROR: play Beanfield 18 failed"; return
+  let .ok sBF2 := step { sBF1 with phase := .work p0, spaces := sBF1.spaces.map (fun sp => { sp with occupants := [] }) }
+      (.placeWorker p0 .roundSowAndBake (.sowAndBake [] [] [18]))
+    | IO.println "ERROR: sow Beanfield 18 failed"; return
+  let sBF3Ready := { sBF2 with
+    phase := .work p0
+    players := sBF2.players.map (fun p => { p with availableWorkers := if p.id == p0 then 1 else 0 }) }
+  let .ok sBFHarv := step sBF3Ready (.placeWorker p0 .dayLaborer)
+    | IO.println "ERROR: harvest Beanfield 18 failed"; return
+  let vegAfter := sBFHarv.players[0]!.supply.vegetable
+  let remAfter := (sBFHarv.players[0]!.cardStates.find? (·.cardId == 18)).get!.virtualFields.head!.remaining
+  IO.println s!"6c. Beanfield(18): sowed veg=2 -> after R4 harvest veg={vegAfter}, remainingOnCard={remAfter}"
+
 private def runJsonRoundTripChecks : IO Unit := do
   IO.println "\n=== JSON RPC Round-Trip Checks ==="
-  let initRaw := "{\"cmd\":\"init\",\"seed\":42}"
+  let initRaw := "{\"cmd\":\"init\",\"seed\":42,\"withSampleCards\":true,\"useDraft\":false}"
   let initRespStr := handleJsonRequest initRaw
   let .ok initJson := Json.parse initRespStr
     | IO.println "ERROR: init JSON parse failed"; return
   let .ok okInit := initJson.getObjValAs? Bool "ok"
     | IO.println "ERROR: init missing ok field"; return
   let .ok stInit := initJson.getObjValAs? GameState "state"
-    | IO.println s!"ERROR: init state decode failed"; return
-  IO.println s!"1. init(seed=42): ok={okInit}, round={stInit.round}, stage1Order={reprStr (stInit.roundDeck.toList.take 4)}"
+    | IO.println "ERROR: init state decode failed"; return
+  let .ok pubInit := initJson.getObjValAs? PublicGameView "publicView"
+    | IO.println "ERROR: init publicView decode failed"; return
+  let .ok privInit := initJson.getObjValAs? (Array PrivateHandView) "privateHands"
+    | IO.println "ERROR: init privateHands decode failed"; return
+  IO.println s!"1. init(seed=42, sampleCards): ok={okInit}, round={stInit.round}, pubViews={pubInit.playerViews.size}, privHands={privInit.size}"
 
   let p0 : PlayerId := ⟨0, by decide⟩
   let p1 : PlayerId := ⟨1, by decide⟩
@@ -254,6 +398,7 @@ private def runJsonRoundTripChecks : IO Unit := do
 
 private def runDemo : IO Unit := do
   runFeatureChecks
+  runCardDslChecks
   runJsonRoundTripChecks
 
   IO.println "\n=== Full 14-Round 5-Player Simulation ==="

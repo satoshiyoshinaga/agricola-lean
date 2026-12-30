@@ -188,6 +188,15 @@ structure AnimalAllocation where
   overflowToSingleSlots : Livestock
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
+/-- カード効果による家畜収容ルール補正（角笛・小農夫・家畜庭・動物園・調教師など） -/
+structure CapacityModifiers where
+  housePetSlots      : Nat := 1
+  extraAnySlots      : Nat := 0
+  extraTypedSlots    : Livestock := {}
+  shepherdPipeActive : Bool := false -- 角笛(No.29): 羊牧場+2頭、柵なし厩で羊2頭可
+  smallholderActive  : Bool := false -- 小農夫(No.286): 容量2の牧場が容量3になる
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
 /-- 各牧場に3種類の家畜を割り当てる全パターンを生成する -/
 def allColorings : Nat → List (List Animal)
   | 0     => [[]]
@@ -196,20 +205,26 @@ def allColorings : Nat → List (List Animal)
     rest.foldl (fun acc cols =>
       (.sheep :: cols) :: (.boar :: cols) :: (.cattle :: cols) :: acc) []
 
-/-- 現在の農場で指定の家畜数を収容できる割り当てを1つ探索する -/
-def findAllocation (f : Farm) (l : Livestock) : Option AnimalAllocation :=
+/-- カード補正を考慮して、指定の家畜数を収容できる割り当てを1つ探索する -/
+def findAllocationWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock) :
+    Option AnimalAllocation :=
   let ps := f.pastures
-  let singleSlots := 1 + f.unfencedStableCount
+  let unfenced := f.unfencedStableCount
+  let singleSlots := mods.housePetSlots + mods.extraAnySlots + unfenced
   (allColorings ps.length).findSome? fun cols =>
     let pairs := List.zip cols (ps.map (·.capacity))
     let (capS, capB, capC) := pairs.foldl
-      (fun (s, b, c) (a, cap) =>
+      (fun (s, b, c) (a, rawCap) =>
+        let baseCap := if mods.smallholderActive && rawCap == 2 then 3 else rawCap
         match a with
-        | .sheep  => (s + cap, b, c)
-        | .boar   => (s, b + cap, c)
-        | .cattle => (s, b, c + cap))
-      (0, 0, 0)
-    let remS := l.sheep - capS
+        | .sheep  => (s + baseCap + (if mods.shepherdPipeActive then 2 else 0), b, c)
+        | .boar   => (s, b + baseCap, c)
+        | .cattle => (s, b, c + baseCap))
+      (mods.extraTypedSlots.sheep, mods.extraTypedSlots.boar, mods.extraTypedSlots.cattle)
+    let remS0 := l.sheep - capS
+    -- 角笛所持時は柵なし厩1つごとに追加で羊1頭（計2頭）を収容できる
+    let pipeBonus := if mods.shepherdPipeActive then Nat.min remS0 unfenced else 0
+    let remS := remS0 - pipeBonus
     let remB := l.boar - capB
     let remC := l.cattle - capC
     if remS + remB + remC ≤ singleSlots then
@@ -220,18 +235,31 @@ def findAllocation (f : Farm) (l : Livestock) : Option AnimalAllocation :=
     else
       none
 
-/-- 現在の農場で指定の家畜をすべて収容できるか判定する -/
-def canAccommodate (f : Farm) (l : Livestock) : Bool :=
-  (findAllocation f l).isSome
+/-- カード補正を考慮して収容可否を判定する -/
+def canAccommodateWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock) : Bool :=
+  (findAllocationWithMods mods f l).isSome
 
-/-- 獲得した家畜 `gained` 頭のうち、収容可能な最大頭数だけを加えた `Livestock` を返す -/
-def accommodateUpTo (f : Farm) (current : Livestock) (anim : Animal) (gained : Nat) : Livestock :=
+/-- カード補正を考慮して、獲得した家畜のうち収容可能な最大頭数だけを加えた `Livestock` を返す -/
+def accommodateUpToWithMods (mods : CapacityModifiers) (f : Farm)
+    (current : Livestock) (anim : Animal) (gained : Nat) : Livestock :=
   let rec go : Nat → Livestock
     | 0     => current
     | k + 1 =>
       let candidate := current.add anim (k + 1)
-      if canAccommodate f candidate then candidate else go k
+      if canAccommodateWithMods mods f candidate then candidate else go k
   go gained
+
+/-- 現在の農場で指定の家畜数を収容できる割り当てを1つ探索する（補正なし） -/
+def findAllocation (f : Farm) (l : Livestock) : Option AnimalAllocation :=
+  findAllocationWithMods {} f l
+
+/-- 現在の農場で指定の家畜をすべて収容できるか判定する（補正なし） -/
+def canAccommodate (f : Farm) (l : Livestock) : Bool :=
+  canAccommodateWithMods {} f l
+
+/-- 獲得した家畜 `gained` 頭のうち、収容可能な最大頭数だけを加えた `Livestock` を返す（補正なし） -/
+def accommodateUpTo (f : Farm) (current : Livestock) (anim : Animal) (gained : Nat) : Livestock :=
+  accommodateUpToWithMods {} f current anim gained
 
 /-! ### Lean 4 による幾何学・収容キャパシティの形式証明 -/
 

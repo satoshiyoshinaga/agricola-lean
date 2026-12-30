@@ -5,7 +5,7 @@ namespace Agricola
 
 open Lean (Json ToJson FromJson toJson fromJson?)
 
-/-- フロントエンド描画用の1プレイヤー派生情報付きビュー -/
+/-- フロントエンド描画用の1プレイヤー派生情報付きビュー（全情報） -/
 structure PlayerView where
   state        : PlayerState
   pastures     : List PastureInfo
@@ -21,13 +21,67 @@ structure GameView where
   playerViews : Array PlayerView
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
+/-- Firestore 公開ドキュメント用：非公開手札・ドラフトパックの中身をマスクしたビュー -/
+structure PublicPlayerView where
+  id                  : PlayerId
+  supply              : Supply
+  livestock           : Livestock
+  farm                : Farm
+  familyMembers       : Nat
+  availableWorkers    : Nat
+  newborns            : Nat
+  stablesInStock      : Nat
+  fencesInStock       : Nat
+  beggingCards        : Nat
+  occupationsCount    : Nat
+  majors              : List MajorImprovementId
+  scheduledFood       : List (Nat × Nat)
+  scheduledResources  : List (Nat × Resource × Nat)
+  usedWorkshops       : List MajorImprovementId
+  playedOccupations   : List CardId
+  playedMinors        : List CardId
+  cardStates          : List CardRuntimeState
+  bonusPointsEarned   : Int
+  handOccupationCount : Nat
+  handMinorCount      : Nat
+  draftOccCount       : Nat
+  draftMinorCount     : Nat
+  draftPicked         : Bool
+  pastures            : List PastureInfo
+  allocation          : Option AnimalAllocation
+  requiredFood        : Nat
+  scoreSummary        : ScoreSummary
+  totalScore          : Int
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
+/-- Firestore 公開ドキュメント用：全プレイヤーに配信して安全な公開ゲームビュー -/
+structure PublicGameView where
+  round           : Nat
+  phase           : Phase
+  startPlayer     : PlayerId
+  spaces          : Array SpaceState
+  roundDeck       : Array ActionSpaceId
+  availableMajors : List MajorImprovementId
+  playerViews     : Array PublicPlayerView
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
+/-- Firestore 本人限定サブコレクション用：各プレイヤー本人にのみ配信する手札・ドラフトビュー -/
+structure PrivateHandView where
+  player          : PlayerId
+  handOccupations : List CardId
+  handMinors      : List CardId
+  draftOccPack    : List CardId
+  draftMinorPack  : List CardId
+  draftPicked     : Bool
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
 /-- `PlayerState` から描画用 `PlayerView` を構築する -/
 def mkPlayerView (p : PlayerState) : PlayerView :=
   let summary := p.scoreSummary
   { state        := p
     pastures     := p.farm.pastures
-    allocation   := findAllocation p.farm p.livestock
-    requiredFood := p.requiredFood
+    allocation   := findAllocationWithMods p.capacityMods p.farm p.livestock
+    requiredFood := p.effectiveRequiredFood
     scoreSummary := summary
     totalScore   := totalScore summary }
 
@@ -35,9 +89,64 @@ def mkPlayerView (p : PlayerState) : PlayerView :=
 def mkGameView (st : GameState) : GameView :=
   { state := st, playerViews := st.players.map mkPlayerView }
 
+/-- `PlayerState` から非公開情報をマスクした `PublicPlayerView` を構築する -/
+def mkPublicPlayerView (p : PlayerState) : PublicPlayerView :=
+  let summary := p.scoreSummary
+  { id                  := p.id
+    supply              := p.supply
+    livestock           := p.livestock
+    farm                := p.farm
+    familyMembers       := p.familyMembers
+    availableWorkers    := p.availableWorkers
+    newborns            := p.newborns
+    stablesInStock      := p.stablesInStock
+    fencesInStock       := p.fencesInStock
+    beggingCards        := p.beggingCards
+    occupationsCount    := p.occupationsCount
+    majors              := p.majors
+    scheduledFood       := p.scheduledFood
+    scheduledResources  := p.scheduledResources
+    usedWorkshops       := p.usedWorkshops
+    playedOccupations   := p.playedOccupations
+    playedMinors        := p.playedMinors
+    cardStates          := p.cardStates
+    bonusPointsEarned   := p.bonusPointsEarned
+    handOccupationCount := p.handOccupations.length
+    handMinorCount      := p.handMinors.length
+    draftOccCount       := p.draftOccPack.length
+    draftMinorCount     := p.draftMinorPack.length
+    draftPicked         := p.draftPicked
+    pastures            := p.farm.pastures
+    allocation          := findAllocationWithMods p.capacityMods p.farm p.livestock
+    requiredFood        := p.effectiveRequiredFood
+    scoreSummary        := summary
+    totalScore          := totalScore summary }
+
+/-- `GameState` から公開ゲームビューを構築する -/
+def mkPublicGameView (st : GameState) : PublicGameView :=
+  -- `awaitingChoice` の選択肢に他家の手札職業一覧が含まれる場合もあるため公開時は将来マスク可能
+  { round           := st.round
+    phase           := st.phase
+    startPlayer     := st.startPlayer
+    spaces          := st.spaces
+    roundDeck       := st.roundDeck
+    availableMajors := st.availableMajors
+    playerViews     := st.players.map mkPublicPlayerView }
+
+/-- 5人それぞれの本人限定手札ビューを構築する -/
+def mkPrivateHands (st : GameState) : Array PrivateHandView :=
+  st.players.map fun p => {
+    player          := p.id
+    handOccupations := p.handOccupations
+    handMinors      := p.handMinors
+    draftOccPack    := p.draftOccPack
+    draftMinorPack  := p.draftMinorPack
+    draftPicked     := p.draftPicked
+  }
+
 /-- JSON CLI / RPC リクエスト種別 -/
 inductive CliRequest where
-  | init (seed : Option Nat)
+  | init (seed : Option Nat) (withSampleCards : Bool := false) (useDraft : Bool := false)
   | step (state : GameState) (action : Action)
   | view (state : GameState)
   deriving Repr
@@ -54,7 +163,15 @@ def parseCliRequest (raw : String) : Except String CliRequest := do
       | .ok sv    =>
         let n : Nat ← fromJson? sv
         pure (some n)
-    pure (.init seed)
+    let withSampleCards ← match j.getObjVal? "withSampleCards" with
+      | .error _  => pure false
+      | .ok .null => pure false
+      | .ok bv    => fromJson? bv
+    let useDraft ← match j.getObjVal? "useDraft" with
+      | .error _  => pure false
+      | .ok .null => pure false
+      | .ok bv    => fromJson? bv
+    pure (.init seed withSampleCards useDraft)
   | "step" =>
     let st : GameState ← j.getObjValAs? GameState "state"
     let act : Action ← j.getObjValAs? Action "action"
@@ -65,12 +182,14 @@ def parseCliRequest (raw : String) : Except String CliRequest := do
   | other =>
     throw s!"unknown cmd: {other}"
 
-/-- 成功時の JSON レスポンス（1行圧縮） -/
+/-- 成功時の JSON レスポンス（1行圧縮：全情報 `view` に加え公開/非公開分離ビューを同梱） -/
 def okResponseJson (st : GameState) : String :=
   (Json.mkObj [
     ("ok", toJson true),
     ("state", toJson st),
-    ("view", toJson (mkGameView st))
+    ("view", toJson (mkGameView st)),
+    ("publicView", toJson (mkPublicGameView st)),
+    ("privateHands", toJson (mkPrivateHands st))
   ]).compress
 
 /-- パース・スキーマエラー時の JSON レスポンス（1行圧縮） -/
@@ -91,17 +210,22 @@ def gameErrorJson (e : GameError) : String :=
   ]).compress
 
 /-- 初期ゲーム状態（任意のシードでステージ内シャッフル）の JSON レスポンスを生成する -/
-def initResponseJson (seed : Option Nat) : String :=
-  let deck := match seed with
-    | some s => shuffleRoundDeck s
-    | none   => defaultRoundDeck
-  okResponseJson (GameState.init5p deck)
+def initResponseJson (seed : Option Nat) (withSampleCards : Bool := false) (useDraft : Bool := false) : String :=
+  let st :=
+    if withSampleCards then
+      GameState.init5pWithCards sampleOccupationIds sampleMinorIds (seed.getD 1) useDraft
+    else
+      let deck := match seed with
+        | some s => shuffleRoundDeck s
+        | none   => defaultRoundDeck
+      GameState.init5p deck
+  okResponseJson st
 
 /-- JSON 文字列リクエストを実行し、1行圧縮の JSON レスポンス文字列を返す -/
 def handleJsonRequest (raw : String) : String :=
   match parseCliRequest raw with
   | .error msg => parseErrorJson msg
-  | .ok (.init seed) => initResponseJson seed
+  | .ok (.init seed withSampleCards useDraft) => initResponseJson seed withSampleCards useDraft
   | .ok (.view st) => okResponseJson st
   | .ok (.step st act) =>
     match step st act with

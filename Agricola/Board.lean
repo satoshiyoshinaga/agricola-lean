@@ -53,6 +53,8 @@ inductive ActionSpaceId where
   | roundPlowAndSow    -- Stage 5
   | roundFamilyNoRoom  -- Stage 5
   | roundRenovation2   -- Stage 6
+  -- カード効果で動的に場へ追加されるアクションスペース（例：酒場 No.100、レンガ置き場 No.337）
+  | cardSpace (cardId : Nat) (owner : PlayerId)
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
 /-- 各アクションスペースの毎ラウンド累積補充仕様 -/
@@ -118,10 +120,10 @@ def defaultRoundDeck : Array ActionSpaceId := #[
   .roundRenovation2
 ]
 
-private def nextRand (state : Nat) : Nat :=
+def nextRand (state : Nat) : Nat :=
   (state * 6364136223846793005 + 1442695040888963407) % (2 ^ 64)
 
-private def shuffleList {α : Type} : List α → Nat → List α × Nat
+def shuffleList {α : Type} : List α → Nat → List α × Nat
   | [], s => ([], s)
   | [x], s => ([x], s)
   | x :: xs, s =>
