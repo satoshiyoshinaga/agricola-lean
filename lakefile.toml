@@ -1,0 +1,10 @@
+name = "agricola"
+version = "0.1.0"
+defaultTargets = ["agricola"]
+
+[[lean_lib]]
+name = "Agricola"
+
+[[lean_exe]]
+name = "agricola"
+root = "Main"
