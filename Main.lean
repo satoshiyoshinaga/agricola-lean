@@ -2,7 +2,7 @@ import Agricola
 import Lean.Data.Json
 
 open Agricola
-open Lean (toJson)
+open Lean (Json toJson fromJson?)
 
 private def runActions (st : GameState) (actions : List Action) : Except GameError GameState :=
   actions.foldlM step st
@@ -124,7 +124,6 @@ private def runFeatureChecks : IO Unit := do
   let c20 : Coord := ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩
 
   let init := GameState.init5p
-  -- Prepare Round 4 state with all Stage 1 spaces open and rich P0 for concise verification
   let richP0 : PlayerState := {
     init.players[0]! with
     supply := { wood := 6, clay := 10, reed := 3, stone := 8, food := 3, grain := 3, vegetable := 1 }
@@ -206,8 +205,56 @@ private def runFeatureChecks : IO Unit := do
   | .ok sR5 =>
     IO.println s!"7c. After Harvest -> Round={sR5.round}, phase={reprStr sR5.phase}, P0 food(after -4 feed +1 well)={sR5.players[0]!.supply.food}, remaining well={reprStr sR5.players[0]!.scheduledFood}"
 
-def main : IO Unit := do
+private def runJsonRoundTripChecks : IO Unit := do
+  IO.println "\n=== JSON RPC Round-Trip Checks ==="
+  let initRaw := "{\"cmd\":\"init\",\"seed\":42}"
+  let initRespStr := handleJsonRequest initRaw
+  let .ok initJson := Json.parse initRespStr
+    | IO.println "ERROR: init JSON parse failed"; return
+  let .ok okInit := initJson.getObjValAs? Bool "ok"
+    | IO.println "ERROR: init missing ok field"; return
+  let .ok stInit := initJson.getObjValAs? GameState "state"
+    | IO.println s!"ERROR: init state decode failed"; return
+  IO.println s!"1. init(seed=42): ok={okInit}, round={stInit.round}, stage1Order={reprStr (stInit.roundDeck.toList.take 4)}"
+
+  let p0 : PlayerId := ⟨0, by decide⟩
+  let p1 : PlayerId := ⟨1, by decide⟩
+  let stepReq := (Json.mkObj [
+    ("cmd", toJson "step"),
+    ("state", toJson stInit),
+    ("action", toJson (Action.placeWorker p0 .wood4))
+  ]).compress
+  let stepRespStr := handleJsonRequest stepReq
+  let .ok stepJson := Json.parse stepRespStr
+    | IO.println "ERROR: step JSON parse failed"; return
+  let .ok okStep := stepJson.getObjValAs? Bool "ok"
+    | IO.println "ERROR: step missing ok field"; return
+  let .ok stAfter := stepJson.getObjValAs? GameState "state"
+    | IO.println "ERROR: step state decode failed"; return
+  let .ok viewAfter := stepJson.getObjValAs? GameView "view"
+    | IO.println "ERROR: step view decode failed"; return
+  IO.println s!"2. step(P0 wood4): ok={okStep}, phase={reprStr stAfter.phase}, P0 wood={stAfter.players[0]!.supply.wood}, viewScore={viewAfter.playerViews[0]!.totalScore}"
+
+  let badTurnReq := (Json.mkObj [
+    ("cmd", toJson "step"),
+    ("state", toJson stInit),
+    ("action", toJson (Action.placeWorker p1 .wood4))
+  ]).compress
+  let badRespStr := handleJsonRequest badTurnReq
+  let .ok badJson := Json.parse badRespStr
+    | IO.println "ERROR: bad step JSON parse failed"; return
+  let .ok badOk := badJson.getObjValAs? Bool "ok"
+    | IO.println "ERROR: bad step missing ok"; return
+  let .ok badKind := badJson.getObjValAs? String "kind"
+    | IO.println "ERROR: bad step missing kind"; return
+  IO.println s!"3. out-of-turn step: ok={badOk}, kind={badKind}"
+
+  let parseErrStr := handleJsonRequest "{invalid json"
+  IO.println s!"4. malformed JSON: {parseErrStr}"
+
+private def runDemo : IO Unit := do
   runFeatureChecks
+  runJsonRoundTripChecks
 
   IO.println "\n=== Full 14-Round 5-Player Simulation ==="
   let init := GameState.init5p
@@ -218,3 +265,51 @@ def main : IO Unit := do
     IO.println s!"Finished! Round={stFinal.round}, Phase={reprStr stFinal.phase}, Remaining Majors={stFinal.availableMajors.length}"
     for p in stFinal.players do
       IO.println s!"  {formatPlayer p}"
+
+private partial def readAllStdin (stdin : IO.FS.Stream) (acc : String := "") : IO String := do
+  let line ← stdin.getLine
+  if line == "" then
+    return acc
+  else
+    readAllStdin stdin (acc ++ line)
+
+private partial def stdioLoop (stdin stdout : IO.FS.Stream) : IO Unit := do
+  let line ← stdin.getLine
+  if line == "" then
+    return ()
+  else if line.toList.all Char.isWhitespace then
+    stdioLoop stdin stdout
+  else
+    stdout.putStrLn (handleJsonRequest line)
+    stdout.flush
+    stdioLoop stdin stdout
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | [] | ["demo"] =>
+    runDemo
+    return 0
+  | ["init"] =>
+    IO.println (initResponseJson none)
+    return 0
+  | ["init", seedStr] =>
+    match seedStr.toNat? with
+    | some seed =>
+      IO.println (initResponseJson (some seed))
+      return 0
+    | none =>
+      IO.eprintln s!"invalid seed: {seedStr} (expected natural number)"
+      return 1
+  | ["rpc"] =>
+    let stdin ← IO.getStdin
+    let raw ← readAllStdin stdin
+    IO.println (handleJsonRequest raw)
+    return 0
+  | ["stdio"] =>
+    let stdin ← IO.getStdin
+    let stdout ← IO.getStdout
+    stdioLoop stdin stdout
+    return 0
+  | _ =>
+    IO.eprintln "Usage: agricola [demo | init [seed] | rpc | stdio]"
+    return 1

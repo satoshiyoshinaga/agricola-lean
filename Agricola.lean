@@ -5,3 +5,4 @@ import Agricola.Scoring
 import Agricola.MajorImprovement
 import Agricola.Board
 import Agricola.Game
+import Agricola.Cli

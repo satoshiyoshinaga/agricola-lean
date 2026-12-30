@@ -118,4 +118,30 @@ def defaultRoundDeck : Array ActionSpaceId := #[
   .roundRenovation2
 ]
 
+private def nextRand (state : Nat) : Nat :=
+  (state * 6364136223846793005 + 1442695040888963407) % (2 ^ 64)
+
+private def shuffleList {α : Type} : List α → Nat → List α × Nat
+  | [], s => ([], s)
+  | [x], s => ([x], s)
+  | x :: xs, s =>
+    let (rest, s1) := shuffleList xs s
+    let s2 := nextRand s1
+    let idx := s2 % (rest.length + 1)
+    ((rest.take idx) ++ [x] ++ (rest.drop idx), s2)
+
+/-- ステージ1〜6の各ステージ内でラウンドカードをシャッフルし、14枚の山札を生成する -/
+def shuffleRoundDeck (seed : Nat) : Array ActionSpaceId :=
+  let stages : List (Fin 6) := [
+    ⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩,
+    ⟨3, by decide⟩, ⟨4, by decide⟩, ⟨5, by decide⟩
+  ]
+  let initRand := nextRand (seed + 1)
+  let (deck, _) := stages.foldl
+    (fun (acc, rng) stg =>
+      let (shuffled, rng') := shuffleList (stageCards stg) rng
+      (acc ++ shuffled, rng'))
+    ([], initRand)
+  deck.toArray
+
 end Agricola
