@@ -7,108 +7,214 @@ open Lean (toJson)
 private def runActions (st : GameState) (actions : List Action) : Except GameError GameState :=
   actions.foldlM step st
 
-private def spaceAccum (st : GameState) (id : ActionSpaceId) : Nat :=
-  match st.spaces.find? (fun s => s.id == id) with
-  | some sp => sp.accumulated
-  | none    => 0
-
 private def formatPlayer (p : PlayerState) : String :=
   let s := p.supply
   let l := p.livestock
-  s!"P{p.id.val}: wood={s.wood} clay={s.clay} reed={s.reed} stone={s.stone} food={s.food} grain={s.grain} | sheep={l.sheep} fields={p.farm.fieldCount} pastures={p.farm.pastureCount} unused={p.farm.unusedCount} fencesStock={p.fencesInStock} score={p.score}"
+  s!"P{p.id.val} [{reprStr p.farm.houseType}]: wood={s.wood} clay={s.clay} reed={s.reed} stone={s.stone} food={s.food} grain={s.grain} veg={s.vegetable} | sheep={l.sheep} boar={l.boar} cattle={l.cattle} | fields={p.farm.fieldCount} pastures={p.farm.pastureCount} majors={p.majors.length} beg={p.beggingCards} score={p.score}"
 
-def main : IO Unit := do
-  let init := GameState.init5p
+private def firstEmptyField (f : Farm) : Option Coord :=
+  allCoords.find? fun c => match (f.getCell c).tile with | .field none => true | _ => false
+
+private def firstOwnedWorkshopWithResource (p : PlayerState) : Option MajorImprovementId :=
+  p.majors.find? fun m =>
+    if p.usedWorkshops.contains m then false
+    else
+      match m.harvestWorkshopSpec with
+      | some (.wood, _) => p.supply.wood ≥ 1
+      | some (.clay, _) => p.supply.clay ≥ 1
+      | some (.reed, _) => p.supply.reed ≥ 1
+      | _               => false
+
+private def tryCandidates (st : GameState) (acts : List Action) : Option GameState :=
+  acts.findSome? fun a =>
+    match step st a with
+    | .ok st'  => some st'
+    | .error _ => none
+
+private def autoStep (st : GameState) : Except GameError GameState :=
+  match st.phase with
+  | .gameOver => .error .gameAlreadyOver
+  | .harvestFeeding expected =>
+    let p := st.players[expected.val]!
+    if p.supply.food < p.requiredFood then
+      match firstOwnedWorkshopWithResource p with
+      | some ws => step st (.useWorkshopHarvest expected ws)
+      | none    => step st (.confirmFeeding expected)
+    else
+      step st (.confirmFeeding expected)
+  | .work expected =>
+    let p := st.players[expected.val]!
+    let emptyF := firstEmptyField p.farm
+    let sows : List (Coord × CropKind) :=
+      match emptyF with
+      | some c => if p.supply.grain ≥ 1 then [(c, .grain)] else if p.supply.vegetable ≥ 1 then [(c, .vegetable)] else []
+      | none   => []
+    let majorPriority : List MajorImprovementId := [
+      .well, .stoneOven, .clayOven, .pottery, .joinery, .basketmakersWorkshop,
+      .cookingHearth4, .cookingHearth5, .fireplace2, .fireplace3
+    ]
+    let buyActs : List Action := majorPriority.map fun mid =>
+      let immBake :=
+        if mid.grantsImmediateBake && p.supply.grain ≥ 1 then [(mid, 1)] else []
+      let upg :=
+        if mid.isCookingHearth then
+          p.majors.find? (·.isFireplace)
+        else none
+      .placeWorker expected .roundMajorOrMinor (.buyMajor { id := mid, upgradeFrom := upg, immediateBake := immBake })
+    let bakeActs : List Action :=
+      match p.majors.find? (fun m => m.bakeSpec.isSome) with
+      | some m =>
+        if p.supply.grain ≥ 1 then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [(m, 1)])]
+        else if !sows.isEmpty then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [])]
+        else []
+      | none =>
+        if !sows.isEmpty then [.placeWorker expected .roundSowAndBake (.sowAndBake sows [])] else []
+    let renoActs : List Action := [
+      .placeWorker expected .roundRenovation1 (.renovateAndMajor none),
+      .placeWorker expected .roundRenovation2 (.renovateAndFences [])
+    ]
+    let plowActs : List Action :=
+      let targets := allCoords.filter fun c =>
+        let cell := p.farm.getCell c
+        cell.tile == .empty && !cell.hasStable
+      targets.map (fun c => .placeWorker expected .plow1Field (.plowField c))
+    let baseFallbacks : List Action := [
+      .placeWorker expected .dayLaborer,
+      .placeWorker expected .fishing,
+      .placeWorker expected .build1RoomOrTravelingPlayers (.build1RoomOrFood none),
+      .placeWorker expected .wood4,
+      .placeWorker expected .clay3,
+      .placeWorker expected .reedStoneWood,
+      .placeWorker expected .roundStone1,
+      .placeWorker expected .roundStone2,
+      .placeWorker expected .wood3,
+      .placeWorker expected .clay1,
+      .placeWorker expected .reed1,
+      .placeWorker expected .take1Grain,
+      .placeWorker expected .roundVegetable,
+      .placeWorker expected .roundSheep,
+      .placeWorker expected .roundBoar,
+      .placeWorker expected .roundCattle,
+      .placeWorker expected .animalMarket5p (.animalMarket .sheep),
+      .placeWorker expected .startingPlayerAndMinor
+    ]
+    let candidates := buyActs ++ bakeActs ++ renoActs ++ plowActs ++ baseFallbacks
+    match tryCandidates st candidates with
+    | some st' => .ok st'
+    | none     => .error (.invalidOption s!"autoStep found no valid action at round {st.round} for P{expected.val}")
+
+private def simulateToEnd (st : GameState) (maxSteps : Nat := 400) : Except GameError GameState :=
+  match maxSteps with
+  | 0     => .error (.invalidOption "simulation exceeded maxSteps")
+  | n + 1 =>
+    match st.phase with
+    | .gameOver => .ok st
+    | _ =>
+      match autoStep st with
+      | .error e  => .error e
+      | .ok st'   => simulateToEnd st' n
+
+private def runFeatureChecks : IO Unit := do
+  IO.println "=== Feature Checks: Major Improvements, Sow/Bake, Renovation, Harvest ==="
   let p0 : PlayerId := ⟨0, by decide⟩
   let p1 : PlayerId := ⟨1, by decide⟩
   let p2 : PlayerId := ⟨2, by decide⟩
   let p3 : PlayerId := ⟨3, by decide⟩
   let p4 : PlayerId := ⟨4, by decide⟩
+  let c20 : Coord := ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩
 
-  let round1Actions : List Action := [
-    .placeWorker p0 .wood4,
-    .placeWorker p1 .clay3,
-    .placeWorker p2 .startingPlayerAndMinor,
-    .placeWorker p3 .reedStoneWood,
-    .placeWorker p4 .dayLaborer,
-    .placeWorker p0 .wood3,
-    .placeWorker p1 .plow1Field (.plowField ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩),
-    .placeWorker p2 .build1RoomOrTravelingPlayers (.build1RoomOrFood none),
-    .placeWorker p3 .animalMarket5p (.animalMarket .sheep),
-    .placeWorker p4 .take1Grain
-  ]
-
-  match runActions init round1Actions with
-  | .error e =>
-    IO.println s!"Unexpected error in R1: {reprStr e}"
-  | .ok st2 =>
-    IO.println "=== After Round 1 (10 actions) ==="
-    IO.println s!"Round: {st2.round}, Phase: {reprStr st2.phase}, StartPlayer: P{st2.startPlayer.val}"
-    IO.println s!"Accumulated in R2 -> wood4={spaceAccum st2 .wood4}, clay3={spaceAccum st2 .clay3}, roundSheep={spaceAccum st2 .roundSheep}"
-
-    -- Round 2: P2 takes 2 sheep without a pasture -> clamped to 1 pet slot!
-    let r2Prefix : List Action := [
-      .placeWorker p2 .roundSheep,
-      .placeWorker p3 .dayLaborer,
-      .placeWorker p4 .clay3
+  let init := GameState.init5p
+  -- Prepare Round 4 state with all Stage 1 spaces open and rich P0 for concise verification
+  let richP0 : PlayerState := {
+    init.players[0]! with
+    supply := { wood := 6, clay := 10, reed := 3, stone := 8, food := 3, grain := 3, vegetable := 1 }
+    farm := Farm.initial.setCell c20 { tile := .field none, hasStable := false }
+  }
+  let testSt : GameState := {
+    init with
+    round := 4
+    players := init.players.set! 0 richP0
+    spaces := #[
+      { id := .roundMajorOrMinor },
+      { id := .roundSowAndBake },
+      { id := .roundRenovation1 },
+      { id := .dayLaborer },
+      { id := .fishing, accumulated := 1 },
+      { id := .wood3, accumulated := 3 },
+      { id := .wood4, accumulated := 4 },
+      { id := .clay1, accumulated := 1 },
+      { id := .clay3, accumulated := 3 },
+      { id := .reed1, accumulated := 1 },
+      { id := .take1Grain }
     ]
-    match runActions st2 r2Prefix with
-    | .error e =>
-      IO.println s!"Unexpected error in R2 prefix: {reprStr e}"
-    | .ok stP0Turn =>
-      IO.println "\n=== Round 2: Pasture & Livestock Demo ==="
-      if let some p2State := stP0Turn.players[2]? then
-        IO.println s!"P2 took 2 accumulated sheep (no pasture) -> kept sheep={p2State.livestock.sheep}"
+  }
+  let reopenForP0 (st : GameState) : GameState :=
+    { st with
+      phase := .work p0
+      spaces := st.spaces.map (fun sp => { sp with occupant := none })
+      players := st.players.modify 0 (fun p => { p with availableWorkers := 2 }) }
+  -- 1. Buy fireplace2
+  let .ok s1 := step testSt (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .fireplace2 }))
+    | IO.println "ERROR: buy fireplace2 failed"; return
+  IO.println s!"1. Bought fireplace2 -> P0 majors={reprStr s1.players[0]!.majors}, clay={s1.players[0]!.supply.clay}"
 
-      -- Invalid fence check 1: unclosed single edge
-      let unclosed : List FenceEdge := [.horiz ⟨2, by decide⟩ ⟨3, by decide⟩]
-      match step stP0Turn (.placeWorker p0 .roundFences (.buildFences unclosed)) with
-      | .error e => IO.println s!"Unclosed fence rejected: {reprStr e}"
-      | .ok _    => IO.println "ERROR: unclosed fence should have failed"
+  -- 2. Upgrade fireplace2 -> cookingHearth4 for free (fireplace2 returned to supply)
+  let .ok s2 := step (reopenForP0 s1) (.placeWorker p0 .roundMajorOrMinor
+      (.buyMajor { id := .cookingHearth4, upgradeFrom := some .fireplace2 }))
+    | IO.println "ERROR: upgrade fireplace2->cookingHearth4 failed"; return
+  let fpReturned := s2.availableMajors.contains .fireplace2
+  IO.println s!"2. Upgraded to cookingHearth4 -> majors={reprStr s2.players[0]!.majors}, fireplace2 returned={fpReturned}, clay unchanged={s2.players[0]!.supply.clay}"
 
-      -- Invalid fence check 2: enclosing initial room (0,0)
-      let aroundRoom : List FenceEdge := [
-        .horiz ⟨0, by decide⟩ ⟨0, by decide⟩,
-        .horiz ⟨1, by decide⟩ ⟨0, by decide⟩,
-        .vert  ⟨0, by decide⟩ ⟨0, by decide⟩,
-        .vert  ⟨0, by decide⟩ ⟨1, by decide⟩
-      ]
-      match step stP0Turn (.placeWorker p0 .roundFences (.buildFences aroundRoom)) with
-      | .error e => IO.println s!"Fence around room rejected: {reprStr e}"
-      | .ok _    => IO.println "ERROR: fence around room should have failed"
+  -- 3. Buy well (schedules 1 food for rounds 5..9)
+  let .ok s3 := step (reopenForP0 s2) (.placeWorker p0 .roundMajorOrMinor (.buyMajor { id := .well }))
+    | IO.println "ERROR: buy well failed"; return
+  IO.println s!"3. Bought well -> scheduledFood={reprStr s3.players[0]!.scheduledFood}"
 
-      -- Valid 2-cell pasture at (2,3) and (2,4): 6 outer fences
-      let pasture2Cells : List FenceEdge := [
-        .horiz ⟨2, by decide⟩ ⟨3, by decide⟩,
-        .horiz ⟨2, by decide⟩ ⟨4, by decide⟩,
-        .horiz ⟨3, by decide⟩ ⟨3, by decide⟩,
-        .horiz ⟨3, by decide⟩ ⟨4, by decide⟩,
-        .vert  ⟨2, by decide⟩ ⟨3, by decide⟩,
-        .vert  ⟨2, by decide⟩ ⟨5, by decide⟩
-      ]
-      let p0Before := stP0Turn.players[0]!
-      match step stP0Turn (.placeWorker p0 .roundFences (.buildFences pasture2Cells)) with
-      | .error e =>
-        IO.println s!"Unexpected error building valid pasture: {reprStr e}"
-      | .ok stAfterFence =>
-        let p0After := stAfterFence.players[0]!
-        let caps := p0After.farm.pastures.map (·.capacity)
-        IO.println s!"P0 built 2-cell pasture (6 fences): pastures={p0After.farm.pastureCount}, caps={caps}, unused={p0After.farm.unusedCount}, score: {p0Before.score} -> {p0After.score}"
-        IO.println s!"  {formatPlayer p0After}"
+  -- 4. Sow grain on (2,0) & bake 1 grain with cookingHearth4 (+3 food)
+  let .ok s4 := step (reopenForP0 s3) (.placeWorker p0 .roundSowAndBake (.sowAndBake [(c20, .grain)] [(.cookingHearth4, 1)]))
+    | IO.println "ERROR: sowAndBake failed"; return
+  IO.println s!"4. Sow+Bake -> cell(2,0)={reprStr (s4.players[0]!.farm.getCell c20).tile}, food={s4.players[0]!.supply.food}, grain={s4.players[0]!.supply.grain}"
 
-        -- Invalid fence check 3: disconnected pasture at (0,4)
-        let disconnected : List FenceEdge := [
-          .horiz ⟨0, by decide⟩ ⟨4, by decide⟩,
-          .horiz ⟨1, by decide⟩ ⟨4, by decide⟩,
-          .vert  ⟨0, by decide⟩ ⟨4, by decide⟩,
-          .vert  ⟨0, by decide⟩ ⟨5, by decide⟩
-        ]
-        match validateFenceLayout p0After.farm (p0After.farm.fences.toList ++ disconnected) with
-        | .error msg => IO.println s!"Disconnected pasture rejected: {msg}"
-        | .ok _      => IO.println "ERROR: disconnected pasture should have failed"
+  -- 5. Renovate wood -> clay AND buy pottery in one action
+  let .ok s5 := step (reopenForP0 s4) (.placeWorker p0 .roundRenovation1
+      (.renovateAndMajor (some { id := .pottery })))
+    | IO.println "ERROR: renovateAndMajor pottery failed"; return
+  IO.println s!"5. Renovate+Pottery -> house={reprStr s5.players[0]!.farm.houseType}, majors={reprStr s5.players[0]!.majors}, clay={s5.players[0]!.supply.clay}"
 
-        -- Stable doubling preview on (2,3)
-        let c23 : Coord := ⟨⟨2, by decide⟩, ⟨3, by decide⟩⟩
-        let farmWithStable := p0After.farm.setCell c23 { p0After.farm.getCell c23 with hasStable := true }
-        let capsWithStable := farmWithStable.pastures.map (·.capacity)
-        IO.println s!"With 1 stable in pasture (2,3): caps={capsWithStable}, fencedStables={farmWithStable.fencedStableCount}"
+  -- 6. Buy clayOven with immediate bake (1 grain -> +5 food)
+  let .ok s6 := step (reopenForP0 s5) (.placeWorker p0 .roundMajorOrMinor
+      (.buyMajor { id := .clayOven, immediateBake := [(.clayOven, 1)] }))
+    | IO.println "ERROR: buy clayOven + immediate bake failed"; return
+  IO.println s!"6. ClayOven+ImmediateBake -> food={s6.players[0]!.supply.food}, grain={s6.players[0]!.supply.grain}"
+
+  -- 7. Trigger Round 4 Harvest (all workers exhausted -> harvestFeeding -> confirm all -> Round 5 with well food +1)
+  let s6Ready := { s6 with
+    phase := .work p0
+    players := s6.players.map (fun p => { p with availableWorkers := if p.id == p0 then 1 else 0 })
+  }
+  let .ok sHarv := step s6Ready (.placeWorker p0 .dayLaborer)
+    | IO.println "ERROR: trigger harvest failed"; return
+  IO.println s!"7a. Entered Harvest: phase={reprStr sHarv.phase}, P0 grain harvested={sHarv.players[0]!.supply.grain}, cell(2,0)={reprStr (sHarv.players[0]!.farm.getCell c20).tile}"
+  let .ok sWs := step sHarv (.useWorkshopHarvest p0 .pottery)
+    | IO.println "ERROR: pottery workshop harvest failed"; return
+  IO.println s!"7b. Used Pottery in Harvest -> clay={sWs.players[0]!.supply.clay}, food={sWs.players[0]!.supply.food}"
+  let confirmAll : List Action := [
+    .confirmFeeding p0, .confirmFeeding p1, .confirmFeeding p2, .confirmFeeding p3, .confirmFeeding p4
+  ]
+  match runActions sWs confirmAll with
+  | .error e => IO.println s!"ERROR: confirmFeeding failed: {reprStr e}"
+  | .ok sR5 =>
+    IO.println s!"7c. After Harvest -> Round={sR5.round}, phase={reprStr sR5.phase}, P0 food(after -4 feed +1 well)={sR5.players[0]!.supply.food}, remaining well={reprStr sR5.players[0]!.scheduledFood}"
+
+def main : IO Unit := do
+  runFeatureChecks
+
+  IO.println "\n=== Full 14-Round 5-Player Simulation ==="
+  let init := GameState.init5p
+  match simulateToEnd init 500 with
+  | .error e =>
+    IO.println s!"Simulation failed: {reprStr e}"
+  | .ok stFinal =>
+    IO.println s!"Finished! Round={stFinal.round}, Phase={reprStr stFinal.phase}, Remaining Majors={stFinal.availableMajors.length}"
+    for p in stFinal.players do
+      IO.println s!"  {formatPlayer p}"
