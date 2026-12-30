@@ -30,11 +30,40 @@ structure Cell where
   hasStable : Bool := false
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
-/-- プレイヤー個人の農場状態（15マス） -/
+/-- 3行×5列グリッド上の境界辺（外周含む計38本）
+- `horiz row col`: row=0 が上端外周、row=3 が下端外周
+- `vert  row col`: col=0 が左端外周、col=5 が右端外周 -/
+inductive FenceEdge where
+  | horiz (row : Fin 4) (col : Fin 5)
+  | vert  (row : Fin 3) (col : Fin 6)
+  deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
+
+/-- 全15マスの座標定数 -/
+def allCoords : List Coord := [
+  ⟨⟨0, by decide⟩, ⟨0, by decide⟩⟩,
+  ⟨⟨0, by decide⟩, ⟨1, by decide⟩⟩,
+  ⟨⟨0, by decide⟩, ⟨2, by decide⟩⟩,
+  ⟨⟨0, by decide⟩, ⟨3, by decide⟩⟩,
+  ⟨⟨0, by decide⟩, ⟨4, by decide⟩⟩,
+  ⟨⟨1, by decide⟩, ⟨0, by decide⟩⟩,
+  ⟨⟨1, by decide⟩, ⟨1, by decide⟩⟩,
+  ⟨⟨1, by decide⟩, ⟨2, by decide⟩⟩,
+  ⟨⟨1, by decide⟩, ⟨3, by decide⟩⟩,
+  ⟨⟨1, by decide⟩, ⟨4, by decide⟩⟩,
+  ⟨⟨2, by decide⟩, ⟨0, by decide⟩⟩,
+  ⟨⟨2, by decide⟩, ⟨1, by decide⟩⟩,
+  ⟨⟨2, by decide⟩, ⟨2, by decide⟩⟩,
+  ⟨⟨2, by decide⟩, ⟨3, by decide⟩⟩,
+  ⟨⟨2, by decide⟩, ⟨4, by decide⟩⟩
+]
+
+/-- プレイヤー個人の農場状態（15マス＋柵配置） -/
 structure Farm where
   houseType : HouseType := .wood
   /-- 3行×5列のフラット配列（長さ15） -/
   cells     : Array Cell := Array.replicate 15 {}
+  /-- 設置済みの柵辺一覧 -/
+  fences    : Array FenceEdge := #[]
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 座標 (row, col) を 0..14 の配列インデックスへ変換 -/

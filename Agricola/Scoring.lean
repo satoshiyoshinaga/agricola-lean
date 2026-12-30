@@ -1,5 +1,6 @@
 import Agricola.Basic
 import Agricola.Farm
+import Agricola.Pasture
 
 namespace Agricola
 
@@ -88,6 +89,27 @@ def totalScore (s : ScoreSummary) : Int :=
   - 3 * (s.beggingCards : Int)
   + s.cardPoints
   + s.bonusPoints
+
+/-- 農場・資源・家畜・家族状況から得点集計用サマリーを自動生成する -/
+def mkScoreSummary (farm : Farm) (supply : Supply) (livestock : Livestock)
+    (familyMembers beggingCards : Nat)
+    (cardPoints bonusPoints : Int := 0) : ScoreSummary := {
+  fields        := farm.fieldCount
+  pastures      := farm.pastureCount
+  grain         := supply.grain
+  vegetable     := supply.vegetable
+  sheep         := livestock.sheep
+  boar          := livestock.boar
+  cattle        := livestock.cattle
+  unusedSpaces  := farm.unusedCount
+  fencedStables := farm.fencedStableCount
+  houseType     := farm.houseType
+  rooms         := farm.roomCount
+  familyMembers := familyMembers
+  beggingCards  := beggingCards
+  cardPoints    := cardPoints
+  bonusPoints   := bonusPoints
+}
 
 /-! ### Lean 4 による性質の形式証明サンプル -/
 

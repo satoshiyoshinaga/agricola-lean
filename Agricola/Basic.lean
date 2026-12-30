@@ -73,4 +73,22 @@ structure Livestock where
   cattle : Nat := 0
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
+/-- 資源の加算ヘルパー -/
+def Supply.add (s : Supply) (r : Resource) (n : Nat) : Supply :=
+  match r with
+  | .wood      => { s with wood := s.wood + n }
+  | .clay      => { s with clay := s.clay + n }
+  | .reed      => { s with reed := s.reed + n }
+  | .stone     => { s with stone := s.stone + n }
+  | .food      => { s with food := s.food + n }
+  | .grain     => { s with grain := s.grain + n }
+  | .vegetable => { s with vegetable := s.vegetable + n }
+
+/-- 家畜の加算ヘルパー -/
+def Livestock.add (l : Livestock) (a : Animal) (n : Nat) : Livestock :=
+  match a with
+  | .sheep  => { l with sheep := l.sheep + n }
+  | .boar   => { l with boar := l.boar + n }
+  | .cattle => { l with cattle := l.cattle + n }
+
 end Agricola

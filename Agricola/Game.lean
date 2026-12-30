@@ -1,6 +1,8 @@
 import Agricola.Basic
 import Agricola.Farm
 import Agricola.Board
+import Agricola.Pasture
+import Agricola.Scoring
 
 namespace Agricola
 
@@ -37,23 +39,13 @@ def feedPlayer (p : PlayerState) : PlayerState :=
       supply := { p.supply with food := 0 }
       beggingCards := p.beggingCards + shortage }
 
-/-- 資源の加算ヘルパー -/
-def Supply.add (s : Supply) (r : Resource) (n : Nat) : Supply :=
-  match r with
-  | .wood      => { s with wood := s.wood + n }
-  | .clay      => { s with clay := s.clay + n }
-  | .reed      => { s with reed := s.reed + n }
-  | .stone     => { s with stone := s.stone + n }
-  | .food      => { s with food := s.food + n }
-  | .grain     => { s with grain := s.grain + n }
-  | .vegetable => { s with vegetable := s.vegetable + n }
+/-- プレイヤーの現在盤面から得点サマリーを生成する -/
+def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
+  mkScoreSummary p.farm p.supply p.livestock p.familyMembers p.beggingCards
 
-/-- 家畜の加算ヘルパー -/
-def Livestock.add (l : Livestock) (a : Animal) (n : Nat) : Livestock :=
-  match a with
-  | .sheep  => { l with sheep := l.sheep + n }
-  | .boar   => { l with boar := l.boar + n }
-  | .cattle => { l with cattle := l.cattle + n }
+/-- プレイヤーの現在得点を計算する -/
+def PlayerState.score (p : PlayerState) : Int :=
+  totalScore p.scoreSummary
 
 /-- 公開されているアクションスペース1マスの状態 -/
 structure SpaceState where
@@ -121,6 +113,7 @@ inductive PlacementOption where
   | plowField (coord : Coord)
   | buildRoomsAndStables (rooms : List Coord) (stables : List Coord)
   | build1RoomOrFood (room : Option Coord)
+  | buildFences (edges : List FenceEdge)
   | animalMarket (choice : Animal)
   | familyGrowth
   deriving Repr, BEq, Inhabited, ToJson, FromJson
@@ -207,6 +200,33 @@ private def plowSingleField (p : PlayerState) (c : Coord) : Except GameError Pla
   let newFarm := p.farm.setCell c { tile := .field none, hasStable := false }
   pure { p with farm := newFarm }
 
+/-- 柵を建設し、幾何学制約・牧場タイル同期・既存家畜の再収容確認を行う -/
+private def buildFencesAction (p : PlayerState) (newEdges : List FenceEdge) :
+    Except GameError PlayerState := do
+  if newEdges.isEmpty then
+    throw (.invalidOption "must build at least one fence")
+  if hasDuplicates newEdges then
+    throw (.invalidOption "duplicate fence edges in request")
+  let existing := p.farm.fences.toList
+  if newEdges.any (fun e => existing.contains e) then
+    throw (.invalidFarmTarget "fence edge already built")
+  let cost := newEdges.length
+  if p.fencesInStock < cost then
+    throw (.insufficientResources s!"need {cost} fences in stock, have {p.fencesInStock}")
+  if p.supply.wood < cost then
+    throw (.insufficientResources s!"need {cost} wood to build {cost} fences, have {p.supply.wood}")
+  let allFences := existing ++ newEdges
+  let comps ← match validateFenceLayout p.farm allFences with
+    | .ok cs   => pure cs
+    | .error m => throw (.invalidFarmTarget m)
+  let updatedFarm := syncPastureTiles { p.farm with fences := allFences.toArray } comps
+  if !canAccommodate updatedFarm p.livestock then
+    throw (.invalidFarmTarget "new fence layout cannot accommodate existing livestock")
+  pure { p with
+    supply := { p.supply with wood := p.supply.wood - cost }
+    fencesInStock := p.fencesInStock - cost
+    farm := updatedFarm }
+
 /-- 家族を増やす（空き部屋チェックあり／なし） -/
 private def growFamily (p : PlayerState) (requireRoom : Bool) : Except GameError PlayerState := do
   if p.familyMembers >= 5 then
@@ -238,17 +258,14 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
     let s := p.supply.add .reed sp.accumulated |>.add .stone 1 |>.add .wood 1
     pure ({ p with supply := s }, { sp with accumulated := 0 }, st.startPlayer)
   | .roundSheep =>
-    -- TODO: 次ステップで牧場・家・厩の収容上限チェックを統合する
-    let p' := { p with livestock := p.livestock.add .sheep sp.accumulated }
-    pure (p', { sp with accumulated := 0 }, st.startPlayer)
+    let l' := accommodateUpTo p.farm p.livestock .sheep sp.accumulated
+    pure ({ p with livestock := l' }, { sp with accumulated := 0 }, st.startPlayer)
   | .roundBoar =>
-    -- TODO: 次ステップで牧場・家・厩の収容上限チェックを統合する
-    let p' := { p with livestock := p.livestock.add .boar sp.accumulated }
-    pure (p', { sp with accumulated := 0 }, st.startPlayer)
+    let l' := accommodateUpTo p.farm p.livestock .boar sp.accumulated
+    pure ({ p with livestock := l' }, { sp with accumulated := 0 }, st.startPlayer)
   | .roundCattle =>
-    -- TODO: 次ステップで牧場・家・厩の収容上限チェックを統合する
-    let p' := { p with livestock := p.livestock.add .cattle sp.accumulated }
-    pure (p', { sp with accumulated := 0 }, st.startPlayer)
+    let l' := accommodateUpTo p.farm p.livestock .cattle sp.accumulated
+    pure ({ p with livestock := l' }, { sp with accumulated := 0 }, st.startPlayer)
   | .dayLaborer =>
     pure ({ p with supply := p.supply.add .food 2 }, sp, st.startPlayer)
   | .take1Grain =>
@@ -261,19 +278,21 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
   | .animalMarket5p =>
     match opt with
     | .animalMarket .sheep =>
+      let l' := accommodateUpTo p.farm p.livestock .sheep 1
       let p' := { p with
-        livestock := p.livestock.add .sheep 1
+        livestock := l'
         supply := p.supply.add .food 1 }
       pure (p', sp, st.startPlayer)
     | .animalMarket .boar =>
-      let p' := { p with livestock := p.livestock.add .boar 1 }
-      pure (p', sp, st.startPlayer)
+      let l' := accommodateUpTo p.farm p.livestock .boar 1
+      pure ({ p with livestock := l' }, sp, st.startPlayer)
     | .animalMarket .cattle =>
       if p.supply.food < 1 then
         throw (.insufficientResources "need 1 food for cattle at 5p animal market")
+      let l' := accommodateUpTo p.farm p.livestock .cattle 1
       let p' := { p with
         supply := { p.supply with food := p.supply.food - 1 }
-        livestock := p.livestock.add .cattle 1 }
+        livestock := l' }
       pure (p', sp, st.startPlayer)
     | _ =>
       throw (.invalidOption "animalMarket5p requires animalMarket option")
@@ -320,8 +339,14 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
       pure (p', sp, st.startPlayer)
     | _ =>
       throw (.unimplementedSpace sp.id)
+  | .roundFences =>
+    match opt with
+    | .buildFences edges =>
+      let p' ← buildFencesAction p edges
+      pure (p', sp, st.startPlayer)
+    | _ =>
+      throw (.invalidOption "roundFences requires buildFences(edges) option")
   | .occupationBasic
-  | .roundFences
   | .roundMajorOrMinor
   | .roundSowAndBake
   | .roundRenovation1
@@ -347,15 +372,13 @@ private def harvestFields (p : PlayerState) : PlayerState :=
     (#[], p.supply)
   { p with farm := { p.farm with cells := cells' }, supply := supply' }
 
-/-- 家畜繁殖（各種類2頭以上なら+1頭。収容上限チェックは次ステップで統合） -/
+/-- 家畜繁殖（各種類2頭以上かつ収容可能な空き枠がある場合に+1頭） -/
 private def breedLivestock (p : PlayerState) : PlayerState :=
-  let l := p.livestock
-  let l' : Livestock := {
-    sheep  := if l.sheep  >= 2 then l.sheep  + 1 else l.sheep
-    boar   := if l.boar   >= 2 then l.boar   + 1 else l.boar
-    cattle := if l.cattle >= 2 then l.cattle + 1 else l.cattle
-  }
-  { p with livestock := l' }
+  let cur := p.livestock
+  let cur := if cur.cattle >= 2 then accommodateUpTo p.farm cur .cattle 1 else cur
+  let cur := if cur.boar   >= 2 then accommodateUpTo p.farm cur .boar   1 else cur
+  let cur := if cur.sheep  >= 2 then accommodateUpTo p.farm cur .sheep  1 else cur
+  { p with livestock := cur }
 
 /-- 次の未配置ワーカー持ちプレイヤーを時計回りに探す -/
 private def findNextWorker (players : Array PlayerState) (after : PlayerId) : Option PlayerId :=
