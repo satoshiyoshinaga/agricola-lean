@@ -4,6 +4,17 @@ namespace Agricola
 
 open Lean (ToJson FromJson)
 
+instance {n : Nat} : ToJson (Fin n) where
+  toJson i := Lean.toJson i.val
+
+instance {n : Nat} : FromJson (Fin n) where
+  fromJson? j := do
+    let k : Nat ← Lean.fromJson? j
+    if h : k < n then
+      pure ⟨k, h⟩
+    else
+      throw s!"Fin {k} out of bounds for {n}"
+
 /-- 建築資材・食料・作物 -/
 inductive Resource where
   | wood

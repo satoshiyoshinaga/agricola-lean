@@ -11,7 +11,14 @@ inductive SpaceKind where
   | action
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
-/-- 旧版アグリコラ 5人戦のアクションスペースID（Milestone 1 骨格） -/
+/-- 毎ラウンドの累積補充仕様 -/
+inductive AccumSpec where
+  | none
+  | resource (res : Resource) (amount : Nat)
+  | animal (anim : Animal) (amount : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
+
+/-- 旧版アグリコラ（2007年版）5人戦のアクションスペースID -/
 inductive ActionSpaceId where
   -- 基本スペース（全人数共通の10箇所）
   | buildRoomsOrStables
@@ -24,13 +31,13 @@ inductive ActionSpaceId where
   | clay1
   | reed1
   | fishing
-  -- 5人戦用追加スペース（詳細効果はルールブック照合の上で実装）
-  | wood4
-  | clay3
-  | reedStoneWood
-  | occupation5p
-  | familyGrowthOrAnimalMarket
-  | travelingPlayers
+  -- 5人戦用追加スペース（旧版2007年ルールの6箇所）
+  | wood4                        -- 毎ラウンド 木+4 累積
+  | clay3                        -- 毎ラウンド レンガ+3 累積
+  | reedStoneWood                -- 毎ラウンド 葦+1 累積（累積葦＋石1＋木1）
+  | build1RoomOrTravelingPlayers -- 毎ラウンド 食料+1 累積（部屋1増築 or 小劇場の累積食料獲得）
+  | occupationOrFamilyFromR5     -- 職業1枚（1-2枚目1食料、3枚目以降2食料）or R5以降空き部屋あり家族成長
+  | animalMarket5p               -- 非累積：羊1+食料1 / 猪1 / 食料1払って牛1
   -- ラウンドカード（14枚・ステージ1〜6）
   | roundSheep         -- Stage 1
   | roundFences        -- Stage 1
@@ -48,6 +55,43 @@ inductive ActionSpaceId where
   | roundRenovation2   -- Stage 6
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
+/-- 各アクションスペースの毎ラウンド累積補充仕様 -/
+def ActionSpaceId.accumSpec : ActionSpaceId → AccumSpec
+  | .wood3                        => .resource .wood 3
+  | .clay1                        => .resource .clay 1
+  | .reed1                        => .resource .reed 1
+  | .fishing                      => .resource .food 1
+  | .wood4                        => .resource .wood 4
+  | .clay3                        => .resource .clay 3
+  | .reedStoneWood                => .resource .reed 1
+  | .build1RoomOrTravelingPlayers => .resource .food 1
+  | .roundSheep                   => .animal .sheep 1
+  | .roundStone1                  => .resource .stone 1
+  | .roundBoar                    => .animal .boar 1
+  | .roundStone2                  => .resource .stone 1
+  | .roundCattle                  => .animal .cattle 1
+  | _                             => .none
+
+/-- 5人戦でラウンド1から公開されている基本16マス（共通10＋5人戦追加6） -/
+def baseSpaces5p : List ActionSpaceId := [
+  .buildRoomsOrStables,
+  .startingPlayerAndMinor,
+  .take1Grain,
+  .plow1Field,
+  .occupationBasic,
+  .dayLaborer,
+  .wood3,
+  .clay1,
+  .reed1,
+  .fishing,
+  .wood4,
+  .clay3,
+  .reedStoneWood,
+  .build1RoomOrTravelingPlayers,
+  .occupationOrFamilyFromR5,
+  .animalMarket5p
+]
+
 /-- ステージ番号（1〜6）から対応するラウンドカード群を返す -/
 def stageCards (stage : Fin 6) : List ActionSpaceId :=
   match stage.val with
@@ -57,5 +101,21 @@ def stageCards (stage : Fin 6) : List ActionSpaceId :=
   | 3 => [.roundStone2, .roundCattle]
   | 4 => [.roundPlowAndSow, .roundFamilyNoRoom]
   | _ => [.roundRenovation2]
+
+/-- デフォルトのラウンドカード山（ステージ1〜6、計14枚） -/
+def defaultRoundDeck : Array ActionSpaceId := #[
+  -- Stage 1 (Rounds 1-4)
+  .roundSheep, .roundFences, .roundMajorOrMinor, .roundSowAndBake,
+  -- Stage 2 (Rounds 5-7)
+  .roundFamilyGrowth, .roundStone1, .roundRenovation1,
+  -- Stage 3 (Rounds 8-9)
+  .roundVegetable, .roundBoar,
+  -- Stage 4 (Rounds 10-11)
+  .roundStone2, .roundCattle,
+  -- Stage 5 (Rounds 12-13)
+  .roundPlowAndSow, .roundFamilyNoRoom,
+  -- Stage 6 (Round 14)
+  .roundRenovation2
+]
 
 end Agricola
