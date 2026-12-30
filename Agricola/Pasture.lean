@@ -188,13 +188,14 @@ structure AnimalAllocation where
   overflowToSingleSlots : Livestock
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
-/-- カード効果による家畜収容ルール補正（角笛・小農夫・家畜庭・動物園・調教師など） -/
+/-- カード効果による家畜収容ルール補正（角笛・小農夫・家畜庭・動物園・調教師・水飲み場など） -/
 structure CapacityModifiers where
-  housePetSlots      : Nat := 1
-  extraAnySlots      : Nat := 0
-  extraTypedSlots    : Livestock := {}
-  shepherdPipeActive : Bool := false -- 角笛(No.29): 羊牧場+2頭、柵なし厩で羊2頭可
-  smallholderActive  : Bool := false -- 小農夫(No.286): 容量2の牧場が容量3になる
+  housePetSlots       : Nat := 1
+  extraAnySlots       : Nat := 0
+  extraTypedSlots     : Livestock := {}
+  shepherdPipeActive  : Bool := false -- 角笛(No.29): 羊牧場+2頭、柵なし厩で羊2頭可
+  smallholderActive   : Bool := false -- 小農夫(No.286): 容量2の牧場が容量3になる
+  drinkingTroughCount : Nat := 0      -- 水飲み場(No.59): 各牧場の収容頭数+2
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 各牧場に3種類の家畜を割り当てる全パターンを生成する -/
@@ -215,7 +216,7 @@ def findAllocationWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock)
     let pairs := List.zip cols (ps.map (·.capacity))
     let (capS, capB, capC) := pairs.foldl
       (fun (s, b, c) (a, rawCap) =>
-        let baseCap := if mods.smallholderActive && rawCap == 2 then 3 else rawCap
+        let baseCap := (if mods.smallholderActive && rawCap == 2 then 3 else rawCap) + 2 * mods.drinkingTroughCount
         match a with
         | .sheep  => (s + baseCap + (if mods.shepherdPipeActive then 2 else 0), b, c)
         | .boar   => (s, b + baseCap, c)

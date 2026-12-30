@@ -41,6 +41,7 @@ inductive CardPrereq where
   | vegFieldsAtLeast (n : Nat)
   | plantedFieldsAtLeast (n : Nat)
   | ownsBakingOven
+  | houseTypeIs (ht : HouseType)
   | otherPlayerOccupationsUnder (n : Nat)
   | maxRound (r : Nat)
   | all (conds : List CardPrereq)
