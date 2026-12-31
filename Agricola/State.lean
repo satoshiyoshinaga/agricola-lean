@@ -58,7 +58,9 @@ structure PlayerState where
   /-- ラウンド14にアクションへ置いた家族数（ゲスト含む、共同体長 No.227 用） -/
   r14WorkersPlaced   : Nat := 0
   /-- 投げ縄（No.88）状態: 0=非活性, 1=1人目待ち, 2=2人目自由, 3=2人目は羊/猪/牛必須 -/
-  lassoState         : Nat := 0
+  lassoState               : Nat := 0
+  /-- 柵運び（No.265）の柵到着予定ラウンド一覧 -/
+  scheduledFenceDeliveries : List Nat := []
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -193,6 +195,10 @@ inductive ChoiceOption where
   | fishermanDouble (extraFood : Nat)
   | jugglerDouble (extraFood : Nat)
   | bidCornProfiteer (seller : PlayerId)
+  | leaveWoodForBoar (space : ActionSpaceId) (amount : Nat)
+  | buyExtraAnimal (anim : Animal)
+  | markSpace (space : ActionSpaceId)
+  | buildFencesChoice (edges : List FenceEdge)
   | playOccupation (cardId : CardId) (payment : CostPayment := {})
   | playMinorChoice (play : MinorPlay)
   | buyMajorChoice (purchase : MajorPurchase)
@@ -237,6 +243,11 @@ structure GameState where
   feedingQueueActive    : Bool := false
   pendingRoundEnd       : Bool := false
   cornProfiteerPending  : Option PlayerId := none
+  roundFirstReedTaken   : Bool := false
+  roundFirstStoneTaken  : Bool := false
+  tasterFirstPlayer     : Option PlayerId := none
+  tasterReturnToStart   : Bool := false
+  fenceBuilderMarks     : List (PlayerId × ActionSpaceId) := []
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 累積仕様に従ってスペースを補充する -/
@@ -328,6 +339,7 @@ inductive HarvestCardArg where
   | handMill (grainCount : Nat)
   | cornStorehouse (coords : List Coord)
   | harvestHelper (target : PlayerId) (coord : Coord)
+  | cabinetmaker (planeExtraWood : Bool := false)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- ワーカー配置時の追加オプション -/

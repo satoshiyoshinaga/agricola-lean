@@ -2,7 +2,7 @@ import Agricola.Card
 
 namespace Agricola
 
-/-- Iデッキ 職業（順次追加、Batch 4: 219–250）の構造仕様定義 -/
+/-- Iデッキ 職業 全48枚（No.219–265, 340）の構造仕様定義 -/
 def iOccupationCards : List CardSpec := [
   { id := 219, deck := .I, kind := .occupation
     nameJa := "畑農", nameEn := "Fieldsman"
@@ -100,6 +100,54 @@ def iOccupationCards : List CardSpec := [
     minPlayers := 4 },
   { id := 250, deck := .I, kind := .occupation
     nameJa := "羊使い", nameEn := "Sheep Whisperer"
+    minPlayers := 4 },
+  { id := 251, deck := .I, kind := .occupation
+    nameJa := "葦買い付け人", nameEn := "Reed Buyer"
+    minPlayers := 4 },
+  { id := 252, deck := .I, kind := .occupation
+    nameJa := "猪飼い", nameEn := "Pig Breeder"
+    minPlayers := 4 },
+  { id := 253, deck := .I, kind := .occupation
+    nameJa := "猪猟師", nameEn := "Pig Catcher"
+    minPlayers := 4 },
+  { id := 254, deck := .I, kind := .occupation
+    nameJa := "馬手", nameEn := "Groom"
+    minPlayers := 4 },
+  { id := 255, deck := .I, kind := .occupation
+    nameJa := "石買い付け人", nameEn := "Stone Buyer"
+    minPlayers := 4 },
+  { id := 256, deck := .I, kind := .occupation
+    nameJa := "石工", nameEn := "Stone Carver"
+    minPlayers := 1 },
+  { id := 257, deck := .I, kind := .occupation
+    nameJa := "街頭の音楽家", nameEn := "Street Musician"
+    minPlayers := 4 },
+  { id := 258, deck := .I, kind := .occupation
+    nameJa := "家具職人", nameEn := "Cabinetmaker"
+    minPlayers := 3 },
+  { id := 259, deck := .I, kind := .occupation
+    nameJa := "家畜追い", nameEn := "Animal Dealer"
+    minPlayers := 3 },
+  { id := 260, deck := .I, kind := .occupation
+    nameJa := "毒見役", nameEn := "Taster"
+    minPlayers := 4 },
+  { id := 261, deck := .I, kind := .occupation
+    nameJa := "乗馬従者", nameEn := "Outrider"
+    minPlayers := 4 },
+  { id := 262, deck := .I, kind := .occupation
+    nameJa := "水運び", nameEn := "Water Carrier"
+    minPlayers := 1 },
+  { id := 263, deck := .I, kind := .occupation
+    nameJa := "柵立て", nameEn := "Fence Builder"
+    minPlayers := 1 },
+  { id := 264, deck := .I, kind := .occupation
+    nameJa := "柵作り", nameEn := "Fencer"
+    minPlayers := 4 },
+  { id := 265, deck := .I, kind := .occupation
+    nameJa := "柵運び", nameEn := "Fence Deliveryman"
+    minPlayers := 1 },
+  { id := 340, deck := .I, kind := .occupation
+    nameJa := "農夫", nameEn := "Rancher"
     minPlayers := 4 }
 ]
 
