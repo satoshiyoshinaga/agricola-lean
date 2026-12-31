@@ -218,12 +218,13 @@ export function App() {
   // Real-time sync: Firestore onSnapshot (production) or SSE (local memory mode)
   const roomId = room?.roomId ?? null;
   const roomStatus = room?.status ?? null;
+  const isRoomMember = Boolean(room?.isHost || (room?.mySlot !== null && room?.mySlot !== undefined) || roomStatus !== "waiting");
   const activeUid = authUser?.uid ?? null;
 
   useEffect(() => {
     if (!roomId || !configReady) return;
 
-    if (storageMode === "firestore" && isFirebaseReady() && activeUid && roomStatus !== "waiting") {
+    if (storageMode === "firestore" && isFirebaseReady() && activeUid && isRoomMember) {
       return subscribeRoomFirestore(
         roomId,
         activeUid,
@@ -231,9 +232,15 @@ export function App() {
           setRoom((prev) => {
             if (!prev || prev.roomId !== roomId) return prev;
             if (pubUpdate.version < prev.version) return prev;
+            const nextMySlot =
+              pubUpdate.lobbySlots?.find((s) => s.uid === activeUid)?.slot ?? prev.mySlot;
+            if (prev.status === "waiting" && pubUpdate.status === "playing") {
+              showToast("ゲームが開始されました！", 3000);
+            }
             return {
               ...prev,
               ...pubUpdate,
+              mySlot: nextMySlot,
             };
           });
           setFetchedAtMs(Date.now());
@@ -270,7 +277,7 @@ export function App() {
       return () => es.close();
     }
     return undefined;
-  }, [roomId, roomStatus, storageMode, configReady, activeUid, legacyToken, inviteToken, loadRoom, showToast]);
+  }, [roomId, roomStatus, isRoomMember, storageMode, configReady, activeUid, legacyToken, inviteToken, loadRoom, showToast]);
 
   // Local clock ticker
   useEffect(() => {
