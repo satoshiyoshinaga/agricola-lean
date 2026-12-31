@@ -1,0 +1,149 @@
+import Agricola.State
+
+namespace Agricola
+
+/-- プレイ済みカードの基本勝利点合計 -/
+def playedCardBasePoints (p : PlayerState) : Int :=
+  let occPts := p.playedOccupations.foldl (fun acc cid =>
+    match findCardSpec cid with
+    | some spec => acc + spec.basePoints
+    | none      => acc) 0
+  let minorPts := p.playedMinors.foldl (fun acc cid =>
+    match findCardSpec cid with
+    | some spec => acc + spec.basePoints
+    | none      => acc) 0
+  occPts + minorPts
+
+/-- プレイ済みカードによるゲーム終了時ボーナス点合計 -/
+def cardEndgameBonus (p : PlayerState) : Int :=
+  let halfTimbered :=
+    if p.hasCard 21 && !p.hasCard 144 && p.farm.houseType == .stone then
+      (p.farm.roomCount : Int)
+    else 0
+  let manger : Int :=
+    if p.hasCard 23 then
+      let pastureCells : Nat := p.farm.pastures.foldl (fun acc pi => acc + pi.cells.length) 0
+      if pastureCells ≥ 9 then 4
+      else if pastureCells == 8 then 3
+      else if pastureCells == 7 then 2
+      else if pastureCells == 6 then 1
+      else 0
+    else 0
+  let clogs :=
+    if p.hasCard 28 then
+      match p.farm.houseType with
+      | .wood  => 0
+      | .clay  => 1
+      | .stone => 2
+    else 0
+  let brushMaker : Int :=
+    if p.hasCard 156 then
+      let n := p.getCardCounter 156 "boarCount"
+      if n ≥ 4 then 3
+      else if n == 3 then 2
+      else if n == 2 then 1
+      else 0
+    else 0
+  let yeoman : Int :=
+    if p.hasCard 165 then
+      let s := mkScoreSummary p.farm p.supply p.livestock p.familyMembers p.beggingCards 0 0
+      let negCount :=
+        (if scoreFields s.fields < 0 then 1 else 0) +
+        (if scorePastures s.pastures < 0 then 1 else 0) +
+        (if scoreGrainOrSheep s.grain < 0 then 1 else 0) +
+        (if scoreVegetables s.vegetable < 0 then 1 else 0) +
+        (if scoreGrainOrSheep s.sheep < 0 then 1 else 0) +
+        (if scoreBoar s.boar < 0 then 1 else 0) +
+        (if scoreCattle s.cattle < 0 then 1 else 0)
+      (negCount : Int)
+    else 0
+  let chief : Int :=
+    if p.hasCard 172 && p.farm.houseType == .stone then (p.farm.roomCount : Int) else 0
+  let chiefsDaughter : Int :=
+    if p.hasCard 173 then
+      match p.farm.houseType with
+      | .wood  => 0
+      | .clay  => 1
+      | .stone => 3
+    else 0
+  let tutor : Int :=
+    if p.hasCard 174 then
+      ((p.playedOccupations.takeWhile (· != 174)).length : Int)
+    else 0
+  let woodenHutBuilder : Int :=
+    if p.hasCard 177 && p.farm.houseType == .wood then (p.farm.roomCount : Int) else 0
+  let lordOfTheManor : Int :=
+    if p.hasCard 189 then
+      let s := mkScoreSummary p.farm p.supply p.livestock p.familyMembers p.beggingCards 0 0
+      let maxCount :=
+        (if scoreFields s.fields == 4 then 1 else 0) +
+        (if scorePastures s.pastures == 4 then 1 else 0) +
+        (if scoreGrainOrSheep s.grain == 4 then 1 else 0) +
+        (if scoreVegetables s.vegetable == 4 then 1 else 0) +
+        (if scoreGrainOrSheep s.sheep == 4 then 1 else 0) +
+        (if scoreBoar s.boar == 4 then 1 else 0) +
+        (if scoreCattle s.cattle == 4 then 1 else 0) +
+        (if s.fencedStables ≥ 4 then 1 else 0)
+      (maxCount : Int)
+    else 0
+  let braggart : Int :=
+    if p.hasCard 197 then
+      let imps := p.majors.length + p.playedMinors.length
+      if imps ≥ 9 then 9
+      else if imps == 8 then 7
+      else if imps == 7 then 5
+      else if imps == 6 then 3
+      else if imps == 5 then 1
+      else 0
+    else 0
+  let tenantFarmer : Int :=
+    if p.hasCard 215 then
+      let bestDelta (scoreFn : Nat → Int) (n : Nat) : Int :=
+        if n == 0 then -1
+        else
+          let retDelta := scoreFn (n - 1) - scoreFn n
+          if retDelta > -1 then retDelta else -1
+      bestDelta scoreGrainOrSheep p.livestock.sheep +
+      bestDelta scoreBoar p.livestock.boar +
+      bestDelta scoreCattle p.livestock.cattle
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer
+
+/-- プレイヤーの現在盤面から得点サマリーを生成する（単体計算用） -/
+def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
+  let majorPts := p.majors.foldl (fun acc m => acc + m.basePoints) 0
+  let cardPts := majorPts + playedCardBasePoints p
+  let bonusPts := p.majors.foldl (fun acc m => acc + m.bonusPoints p.supply) 0 + p.bonusPointsEarned + cardEndgameBonus p
+  let effBegging :=
+    if p.hasCard 153 then p.beggingCards - Nat.min p.beggingCards 2
+    else p.beggingCards
+  mkScoreSummary p.farm p.supply p.livestock p.familyMembers effBegging cardPts bonusPts
+
+/-- 他家比較が必要な終了時ボーナス（大農場管理人 No.170、代官 No.217 等）込みの得点サマリー -/
+def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerState) : ScoreSummary :=
+  let base := p.scoreSummary
+  let estateMgr : Int :=
+    if p.hasCard 170 then
+      let notBehind := allPlayers.all fun opp =>
+        opp.id == p.id ||
+        (p.livestock.sheep ≥ opp.livestock.sheep &&
+         p.livestock.boar ≥ opp.livestock.boar &&
+         p.livestock.cattle ≥ opp.livestock.cattle)
+      if notBehind then
+        if allPlayers.size ≥ 5 then 4
+        else if allPlayers.size == 4 then 3
+        else 2
+      else 0
+    else 0
+  let reeve : Int :=
+    if allPlayers.any (·.hasCard 217) then
+      let maxOcc := allPlayers.foldl (fun m pl => Nat.max m pl.effectiveOccupationCount) 0
+      if p.effectiveOccupationCount == maxOcc then 3 else 0
+    else 0
+  { base with bonusPoints := base.bonusPoints + estateMgr + reeve }
+
+/-- プレイヤーの現在得点を計算する -/
+def PlayerState.score (p : PlayerState) : Int :=
+  totalScore p.scoreSummary
+
+end Agricola

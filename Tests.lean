@@ -398,10 +398,15 @@ private def testCardDslHooksAndDraft (ctx : TestCtx) : IO Unit := do
   assertEq ctx "Cook reduces 4-adult food 8->6" sPupDone.players[2]!.effectiveRequiredFood 6
   assertEq ctx "Puppeteer resumes P1 turn" sPupDone.phase (.work p1)
 
-  -- Clay Deposit (337) dynamic cardSpace
-  let sCDReady := { sPupDone with
+  -- Clay Deposit (337) dynamic cardSpace (prereq: 3 occupations)
+  let sCDTooFew := { sPupDone with
     phase := .work p0
     players := sPupDone.players.modify 0 (fun p => { p with availableWorkers := 3 }) }
+  assertErr ctx "Clay Deposit 337 requires 3 occupations"
+    (step sCDTooFew (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 337 })))
+  let sCDReady := { sCDTooFew with
+    players := sCDTooFew.players.modify 0 (fun p => { p with
+      playedOccupations := [159, 202, 218] }) }
   let some sCD1 ← assertOk ctx "play Clay Deposit 337"
     (step sCDReady (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 337 }))) | return
   assertTrue ctx "cardSpace 337 added" (sCD1.spaces.any (fun sp => sp.id == .cardSpace 337 p0))

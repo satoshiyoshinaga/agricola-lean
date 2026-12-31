@@ -7,6 +7,10 @@ import Agricola.Board
 import Agricola.Card
 import Agricola.Cards.EMinors
 import Agricola.Cards.EOccupations
+import Agricola.Cards.IMinors
+import Agricola.Cards.IOccupations
 import Agricola.Cards
+import Agricola.State
+import Agricola.CardScoring
 import Agricola.Game
 import Agricola.Cli

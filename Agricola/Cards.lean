@@ -1,23 +1,14 @@
 import Agricola.Card
 import Agricola.Cards.EMinors
 import Agricola.Cards.EOccupations
+import Agricola.Cards.IMinors
+import Agricola.Cards.IOccupations
 
 namespace Agricola
 
-/-- 代表職業カード＋Iデッキ代表小進歩（Step 3-1 検証用） -/
-private def extraSampleCards : List CardSpec := [
-  { id := 249, deck := .I, kind := .occupation
-    nameJa := "人形使い", nameEn := "Puppeteer"
-    minPlayers := 3 },
-  { id := 337, deck := .I, kind := .minorImprovement
-    nameJa := "レンガ置き場", nameEn := "Clay Deposit"
-    cost := .supply { food := 1 }
-    createsActionSpace := true }
-]
-
 /-- 登録済み全カード仕様一覧 -/
 def registeredCards : List CardSpec :=
-  eMinorCards ++ eOccupationCards ++ extraSampleCards
+  eMinorCards ++ eOccupationCards ++ iMinorCards ++ iOccupationCards
 
 /-- 後方互換用の代表カードプール（ID 重複なし） -/
 def sampleCardPool : List CardSpec :=
