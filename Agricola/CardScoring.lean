@@ -107,7 +107,13 @@ def cardEndgameBonus (p : PlayerState) : Int :=
       bestDelta scoreBoar p.livestock.boar +
       bestDelta scoreCattle p.livestock.cattle
     else 0
-  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer
+  let rake : Int :=
+    if p.hasCard 76 then
+      let hasPlowLike := [61, 62, 63, 68, 70, 115, 119, 124].any p.hasCard
+      let req := if hasPlowLike then 6 else 5
+      if p.farm.fieldCount ≥ req then 2 else 0
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake
 
 /-- プレイヤーの現在盤面から得点サマリーを生成する（単体計算用） -/
 def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
@@ -140,7 +146,15 @@ def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerS
       let maxOcc := allPlayers.foldl (fun m pl => Nat.max m pl.effectiveOccupationCount) 0
       if p.effectiveOccupationCount == maxOcc then 3 else 0
     else 0
-  { base with bonusPoints := base.bonusPoints + estateMgr + reeve }
+  let roadRank (pl : PlayerState) : Nat :=
+    if pl.hasCard 94 then 3
+    else if pl.hasCard 89 then 2
+    else if pl.hasCard 83 then 1
+    else 0
+  let maxRoad := allPlayers.foldl (fun m pl => Nat.max m (roadRank pl)) 0
+  let roadBonus : Int :=
+    if maxRoad > 0 && roadRank p == maxRoad then 2 else 0
+  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus }
 
 /-- プレイヤーの現在得点を計算する -/
 def PlayerState.score (p : PlayerState) : Int :=

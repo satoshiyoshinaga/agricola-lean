@@ -1529,6 +1529,224 @@ private def testEOccupationsBatch4 (ctx : TestCtx) : IO Unit := do
   let some s203d ← assertOk ctx "confirm feeding triggers Shepherd 203" (step { s214 with phase := .harvestFeeding p4 } (.confirmFeeding p4)) | return
   assertEq ctx "Shepherd bred +2 sheep (4->6)" s203d.players[0]!.livestock.sheep 6
 
+private def testIMinorsBatch1 (ctx : TestCtx) : IO Unit := do
+  let c11 : Coord := ⟨⟨1, by decide⟩, ⟨1, by decide⟩⟩
+  let c12 : Coord := ⟨⟨1, by decide⟩, ⟨2, by decide⟩⟩
+  let c13 : Coord := ⟨⟨1, by decide⟩, ⟨3, by decide⟩⟩
+  let c14 : Coord := ⟨⟨1, by decide⟩, ⟨4, by decide⟩⟩
+  let base := GameState.init5p
+  let s0 : GameState := {
+    base with
+    round := 5
+    spaces := base.spaces
+      |>.push { id := .roundMajorOrMinor }
+      |>.push { id := .roundSowAndBake }
+      |>.push { id := .roundPlowAndSow }
+      |>.push { id := .roundFences }
+      |>.push { id := .roundStone1, accumulated := 1 }
+    players := base.players
+      |>.modify 0 (fun p => { p with
+        availableWorkers := 2
+        majors := [.clayOven, .well]
+        playedOccupations := [157, 159, 160]
+        playedMinors := [63, 67, 68, 74, 77, 78, 79, 82]
+        cardStates := [
+          { cardId := 63, counters := [("usesLeft", 2)] },
+          { cardId := 68, counters := [("usesLeft", 1)] },
+          { cardId := 78, virtualFields := [
+            { seed := .wood, yieldAmount := 3, remaining := 0 },
+            { seed := .wood, yieldAmount := 3, remaining := 0 }
+          ] }
+        ]
+        handMinors := [65, 66, 69, 71, 72, 73, 75, 76, 81, 83]
+        supply := { wood := 20, clay := 10, reed := 10, stone := 10, food := 15, grain := 5, vegetable := 4 } })
+      |>.modify 1 (fun p => { p with
+        availableWorkers := 2
+        playedMinors := [70, 80]
+        supply := { wood := 5, clay := 5, reed := 2, stone := 2, food := 10, grain := 2, vegetable := 1 } })
+  }
+  let reopen (st : GameState) : GameState :=
+    { st with
+      phase := .work p0
+      spaces := st.spaces.map (fun sp => { sp with occupants := [] })
+      players := st.players.map (fun p => { p with availableWorkers := 2 }) }
+
+  -- 63 Moldboard Plow: works on plow1Field (not plowAndSow), 67 Threshing Board prompts bake
+  let sNoHarrow := { s0 with
+    players := s0.players.modify 0 fun p => p.setCardCounter 68 "usesLeft" 0 }
+  assertErr ctx "Moldboard Plow 63 rejects roundPlowAndSow"
+    (step sNoHarrow (.placeWorker p0 .roundPlowAndSow (.plowAndSow (some c20) [] [] [c21])))
+  let some s63p ← assertOk ctx "Moldboard Plow 63 plows 2 on plow1Field"
+    (step s0 (.placeWorker p0 .plow1Field (.plowField c20 [c21]))) | return
+  -- 67 Threshing Board bake prompt first, then 70 Punner prompt for P1
+  let some s67d ← assertOk ctx "Threshing Board 67 bakes 1 grain"
+    (step s63p (.resolveChoice p0 (.bakeBread [(.major .clayOven, 1)]))) | return
+  assertEq ctx "Threshing Board 67 +5 food" s67d.players[0]!.supply.food 20
+  let some s70d ← assertOk ctx "Punner 70 lets P1 plow 1 field"
+    (step s67d (.resolveChoice p1 (.plowCoord c20))) | return
+  assertEq ctx "Punner 70 P1 fieldCount=1" s70d.players[1]!.farm.fieldCount 1
+  assertEq ctx "Moldboard Plow 63 decremented" (s70d.players[0]!.getCardCounter 63 "usesLeft") 1
+
+  -- 68 Harrow: P1 pays 2 food to P0 to plow 2 on roundPlowAndSow
+  let fP0H := s70d.players[0]!.supply.food
+  let fP1H := s70d.players[1]!.supply.food
+  let some s68p ← assertOk ctx "P1 uses P0 Harrow 68 on plowAndSow"
+    (step { (reopen s70d) with phase := .work p1 } (.placeWorker p1 .roundPlowAndSow (.plowAndSow (some c21) [] [] [c22]))) | return
+  let s68d := s68p
+  assertEq ctx "Harrow 68 P1 fieldCount=3" s68d.players[1]!.farm.fieldCount 3
+  assertEq ctx "Harrow 68 P1 paid 2 food" s68d.players[1]!.supply.food (fP1H - 2)
+  assertEq ctx "Harrow 68 P0 gained 2 food" s68d.players[0]!.supply.food (fP0H + 2)
+  assertErr ctx "Harrow 68 other player once only"
+    (step { (reopen s68d) with phase := .work p1 } (.placeWorker p1 .plow1Field (.plowField c23 [c24])))
+
+  -- 64 Alms: no occupations, passLeft, gains round-1 food (4)
+  let s64Ready := { (reopen s68d) with
+    players := s68d.players.modify 2 (fun p => { p with handMinors := [64], supply := { food := 3 } })
+    phase := .work p2 }
+  let some s64 ← assertOk ctx "play Alms 64 in R5"
+    (step s64Ready (.placeWorker p2 .roundMajorOrMinor (.playMinor { cardId := 64 }))) | return
+  assertEq ctx "Alms 64 gained 4 food" s64.players[2]!.supply.food 7
+  assertTrue ctx "Alms 64 passed left to P3" (s64.players[3]!.handMinors.contains 64)
+
+  -- 65 Baker's Kitchen: return clayOven + 2 stone, immediate bake (2 grain -> 10 food)
+  let st65 := s64.players[0]!.supply.stone
+  let f65 := s64.players[0]!.supply.food
+  let some s65p ← assertOk ctx "play Baker's Kitchen 65"
+    (step (reopen s64) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 65 }))) | return
+  assertEq ctx "Baker's Kitchen cost 2 stone" s65p.players[0]!.supply.stone (st65 - 2)
+  assertTrue ctx "clayOven returned" (s65p.availableMajors.contains .clayOven)
+  let some s65d ← assertOk ctx "Baker's Kitchen immediate bake 2 grain"
+    (step s65p (.resolveChoice p0 (.bakeBread [(.card 65, 2)]))) | return
+  assertEq ctx "Baker's Kitchen 2->10 food" s65d.players[0]!.supply.food (f65 + 10)
+
+  -- 66 Village Well: return well, schedules next 3 rounds (R6, R7, R8)
+  let some s66 ← assertOk ctx "play Village Well 66 in R5"
+    (step (reopen s65d) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 66 }))) | return
+  assertTrue ctx "Village Well returned .well" (s66.availableMajors.contains .well)
+  assertEq ctx "Village Well schedules R6,7,8" s66.players[0]!.scheduledFood [(6, 1), (7, 1), (8, 1)]
+
+  -- 69 Strawberry Patch (needs 2 veg fields) & 72 Goose Pond (needs 3 occs)
+  let s69Ready := { (reopen s66) with
+    players := s66.players.modify 0 fun p => { p with
+      farm := p.farm
+        |>.setCell c20 { tile := .field (some (.vegetable, 2)) }
+        |>.setCell c21 { tile := .field (some (.vegetable, 2)) } } }
+  let some s69 ← assertOk ctx "play Strawberry Patch 69"
+    (step s69Ready (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 69 }))) | return
+  assertEq ctx "Strawberry Patch +3 scheduled" s69.players[0]!.scheduledFood.length 6
+  let some s72 ← assertOk ctx "play Goose Pond 72"
+    (step (reopen s69) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 72 }))) | return
+  assertEq ctx "Goose Pond +4 scheduled" s72.players[0]!.scheduledFood.length 10
+
+  -- 71 Holiday House + Thatcher (157): reed cost 2 -> 1! Also blocks R14 workers
+  let r71 := s72.players[0]!.supply.reed
+  let w71 := s72.players[0]!.supply.wood
+  let some s71 ← assertOk ctx "play Holiday House 71 w/ Thatcher 157"
+    (step (reopen s72) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 71 }))) | return
+  assertEq ctx "Thatcher 157 discounted Holiday House reed 2->1" s71.players[0]!.supply.reed (r71 - 1)
+  assertEq ctx "Holiday House paid 3 wood" s71.players[0]!.supply.wood (w71 - 3)
+  let s71R13 := { s71 with
+    round := 13
+    phase := .work p0
+    players := s71.players.map fun p => { p with availableWorkers := if p.id == p0 then 1 else 0, supply := { p.supply with food := 20 } } }
+  let some s71H ← assertOk ctx "place last worker R13" (step s71R13 (.placeWorker p0 .dayLaborer)) | return
+  let some s71F0 ← assertOk ctx "confirm P0" (step s71H (.confirmFeeding p0)) | return
+  let some s71F1 ← assertOk ctx "confirm P1" (step s71F0 (.confirmFeeding p1)) | return
+  let some s71F2 ← assertOk ctx "confirm P2" (step s71F1 (.confirmFeeding p2)) | return
+  let some s71F3 ← assertOk ctx "confirm P3" (step s71F2 (.confirmFeeding p3)) | return
+  let some s71R14 ← assertOk ctx "confirm P4 -> R14" (step s71F3 (.confirmFeeding p4)) | return
+  assertEq ctx "Holiday House 71 sets R14 workers=0" s71R14.players[0]!.availableWorkers 0
+  assertEq ctx "R14 skips P0 to P1" s71R14.phase (.work p1)
+
+  -- 73 Guest: passLeft, schedules +1 worker for next round
+  let some s73 ← assertOk ctx "play Guest 73 in R5"
+    (step (reopen s72) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 73 }))) | return
+  assertTrue ctx "Guest 73 passed left to P1" (s73.players[1]!.handMinors.contains 73)
+  assertEq ctx "Guest 73 scheduled for R6" s73.players[0]!.scheduledGuests [6]
+
+  -- 74 Grain Cart: +2 grain on take1Grain
+  let g74 := s73.players[0]!.supply.grain
+  let some s74 ← assertOk ctx "take1Grain w/ Grain Cart 74" (step (reopen s73) (.placeWorker p0 .take1Grain)) | return
+  assertEq ctx "Grain Cart 74 +3 grain total" s74.players[0]!.supply.grain (g74 + 3)
+
+  -- 75 Hand Mill: harvest 2 grain -> 4 food
+  let s75r := { s74 with
+    phase := .harvestFeeding p0
+    players := s74.players.modify 0 fun p => { p with playedMinors := 75 :: p.playedMinors, usedHarvestCards := [] } }
+  let f75 := s75r.players[0]!.supply.food
+  let g75 := s75r.players[0]!.supply.grain
+  let some s75 ← assertOk ctx "Hand Mill 75 harvest 2 grain" (step s75r (.useHarvestCard p0 75 (.handMill 2))) | return
+  assertEq ctx "Hand Mill -2 grain" s75.players[0]!.supply.grain (g75 - 2)
+  assertEq ctx "Hand Mill +4 food" s75.players[0]!.supply.food (f75 + 4)
+
+  -- 76 Rake: 5 fields ok without plow, needs 6 with plow
+  let mkFieldFarm (n : Nat) : Farm :=
+    let coords := [c20, c21, c22, c23, c24, c11].take n
+    coords.foldl (fun f c => f.setCell c { tile := .field none }) Farm.initial
+  let pRake5 : PlayerState := { id := p0, playedMinors := [76], farm := mkFieldFarm 5 }
+  assertEq ctx "Rake 76 +2 pts with 5 fields (no plow)" pRake5.scoreSummary.bonusPoints (2 : Int)
+  let pRake5Plow : PlayerState := { id := p0, playedMinors := [76, 63], farm := mkFieldFarm 5 }
+  assertEq ctx "Rake 76 0 pts with 5 fields (has plow)" pRake5Plow.scoreSummary.bonusPoints (0 : Int)
+  let pRake6Plow : PlayerState := { id := p0, playedMinors := [76, 63], farm := mkFieldFarm 6 }
+  assertEq ctx "Rake 76 +2 pts with 6 fields (has plow)" pRake6Plow.scoreSummary.bonusPoints (2 : Int)
+
+  -- 77 Shepherd's Crook: enclosing 4-cell pasture gives +2 sheep
+  let bigEdges : List FenceEdge := [
+    .horiz ⟨1, by decide⟩ ⟨3, by decide⟩, .horiz ⟨1, by decide⟩ ⟨4, by decide⟩,
+    .horiz ⟨3, by decide⟩ ⟨3, by decide⟩, .horiz ⟨3, by decide⟩ ⟨4, by decide⟩,
+    .vert ⟨1, by decide⟩ ⟨3, by decide⟩, .vert ⟨2, by decide⟩ ⟨3, by decide⟩,
+    .vert ⟨1, by decide⟩ ⟨5, by decide⟩, .vert ⟨2, by decide⟩ ⟨5, by decide⟩
+  ]
+  let some s77 ← assertOk ctx "Shepherd's Crook 77 4-cell pasture"
+    (step (reopen s74) (.placeWorker p0 .roundFences (.buildFences bigEdges))) | return
+  assertEq ctx "Shepherd's Crook 77 +2 sheep" s77.players[0]!.livestock.sheep 2
+
+  -- 78 Copse: sow wood (3 remaining), not counted as farm field, harvests 1 wood
+  let w78 := s77.players[0]!.supply.wood
+  let f78Before := s77.players[0]!.farm.fieldCount
+  let some s78 ← assertOk ctx "sow Copse 78" (step (reopen s77) (.placeWorker p0 .roundSowAndBake (.sowAndBake [] [] [78]))) | return
+  assertEq ctx "Copse -1 wood to sow" s78.players[0]!.supply.wood (w78 - 1)
+  assertEq ctx "Copse not counted as field" s78.players[0]!.farm.fieldCount f78Before
+  assertEq ctx "Copse remaining=3" (s78.players[0]!.cardStates.find? (·.cardId == 78)).get!.virtualFields.head!.remaining 3
+
+  -- 79 Wood Cart (+2 wood on wood3) & 80 Spinney (P1 takes 1 wood from P0 on wood3 only)
+  let s79r := { (reopen s78) with
+    spaces := (reopen s78).spaces.map (fun sp => if sp.id == .wood3 then { sp with accumulated := 3 } else if sp.id == .wood4 then { sp with accumulated := 4 } else sp) }
+  let w79p0 := s79r.players[0]!.supply.wood
+  let w79p1 := s79r.players[1]!.supply.wood
+  let some s79 ← assertOk ctx "P0 takes wood3 w/ Wood Cart 79 & P1 Spinney 80" (step s79r (.placeWorker p0 .wood3)) | return
+  assertEq ctx "Wood Cart +2 & Spinney -1 (3-1+2=4)" s79.players[0]!.supply.wood (w79p0 + 4)
+  assertEq ctx "Spinney P1 got +1 wood" s79.players[1]!.supply.wood (w79p1 + 1)
+  let w80p0 := s79.players[0]!.supply.wood
+  let w80p1 := s79.players[1]!.supply.wood
+  let some s80 ← assertOk ctx "P0 takes wood4 (no Spinney)" (step (reopen s79) (.placeWorker p0 .wood4)) | return
+  assertEq ctx "Wood Cart on wood4 (4+2=6)" s80.players[0]!.supply.wood (w80p0 + 6)
+  assertEq ctx "Spinney does not trigger on wood4" s80.players[1]!.supply.wood w80p1
+
+  -- 81 Wooden Hut Extension: passLeft + free room prompt
+  let some s81p ← assertOk ctx "play Wooden Hut Extension 81"
+    (step (reopen s80) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 81 }))) | return
+  assertTrue ctx "Wooden Hut Ext 81 passed left to P1" (s81p.players[1]!.handMinors.contains 81)
+  let some s81d ← assertOk ctx "build free room 81" (step s81p (.resolveChoice p0 (.buildFreeRoomCoord c01))) | return
+  assertEq ctx "Wooden Hut Ext 81 roomCount=3" s81d.players[0]!.farm.roomCount 3
+
+  -- 82 Wooden Crane: auto +1 stone, optional food->+1 stone on roundStone1
+  let st82 := s81d.players[0]!.supply.stone
+  let f82 := s81d.players[0]!.supply.food
+  let some s82p ← assertOk ctx "roundStone1 w/ Wooden Crane 82" (step (reopen s81d) (.placeWorker p0 .roundStone1)) | return
+  let some s82d ← assertOk ctx "Wooden Crane 82 confirm food->stone" (step s82p (.resolveChoice p0 .confirm)) | return
+  assertEq ctx "Wooden Crane 1+1+1=3 stone" s82d.players[0]!.supply.stone (st82 + 3)
+  assertEq ctx "Wooden Crane -1 food" s82d.players[0]!.supply.food (f82 - 1)
+
+  -- 83 Wooden Path: most valuable road gets +2 bonus pts
+  let pRoad1 : PlayerState := { id := p0, playedMinors := [83] }
+  let pRoad2 : PlayerState := { id := p1, playedMinors := [89] }
+  assertEq ctx "Wooden Path 83 alone +2 pts" (pRoad1.scoreSummaryInGame #[pRoad1]).bonusPoints (2 : Int)
+  assertEq ctx "Wooden Path 83 loses to Clay Path 89" (pRoad1.scoreSummaryInGame #[pRoad1, pRoad2]).bonusPoints (0 : Int)
+  assertEq ctx "Clay Path 89 beats Wooden Path 83" (pRoad2.scoreSummaryInGame #[pRoad1, pRoad2]).bonusPoints (2 : Int)
+  -- silence unused locals warning
+  let _ := (c12, c13, c14)
+
 private def testEDeckRegistryIntegrity (ctx : TestCtx) : IO Unit := do
   assertEq ctx "E minors count is 53" eMinorCards.length 53
   assertEq ctx "E occupations count is 73" eOccupationCards.length 73
@@ -1561,6 +1779,7 @@ def main : IO UInt32 := do
   testEOccupationsBatch2 ctx
   testEOccupationsBatch3 ctx
   testEOccupationsBatch4 ctx
+  testIMinorsBatch1 ctx
   testEDeckRegistryIntegrity ctx
   testJsonRpcAndPrivacy ctx
   testFull14RoundSimulation ctx

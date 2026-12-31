@@ -53,6 +53,10 @@ structure PlayerState where
   draftOccPack       : List CardId := []
   draftMinorPack     : List CardId := []
   draftPicked        : Bool := false
+  /-- 指定ラウンド開始時に使えるゲストワーカー予約（ゲスト No.73 等） -/
+  scheduledGuests    : List Nat := []
+  /-- ラウンド14にアクションへ置いた家族数（ゲスト含む、共同体長 No.227 用） -/
+  r14WorkersPlaced   : Nat := 0
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -307,6 +311,7 @@ inductive HarvestCardArg where
   | none
   | feedPellets (anim : Animal)
   | bakerBake (bakes : List (EquipmentRef × Nat))
+  | handMill (grainCount : Nat)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- ワーカー配置時の追加オプション -/
