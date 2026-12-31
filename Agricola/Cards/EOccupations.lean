@@ -118,6 +118,62 @@ def eOccupationCards : List CardSpec := [
     minPlayers := 3 },
   { id := 183, deck := .E, kind := .occupation
     nameJa := "かご編み", nameEn := "Basketmaker"
+    minPlayers := 4 },
+  { id := 184, deck := .E, kind := .occupation
+    nameJa := "小売人", nameEn := "Grocer"
+    minPlayers := 1
+    initialResourceStack := [.reed, .grain, .stone, .vegetable, .wood, .clay, .reed, .vegetable] },
+  { id := 185, deck := .E, kind := .occupation
+    nameJa := "レンガ焼き", nameEn := "Clay Firer"
+    minPlayers := 4 },
+  { id := 186, deck := .E, kind := .occupation
+    nameJa := "レンガ屋", nameEn := "Clay Seller"
+    minPlayers := 4 },
+  { id := 187, deck := .E, kind := .occupation
+    nameJa := "レンガ運び", nameEn := "Clay Deliveryman"
+    minPlayers := 1 },
+  { id := 188, deck := .E, kind := .occupation
+    nameJa := "レンガ混ぜ", nameEn := "Clay Mixer"
+    minPlayers := 1 },
+  { id := 189, deck := .E, kind := .occupation
+    nameJa := "君主", nameEn := "Lord of the Manor"
+    minPlayers := 1 },
+  { id := 190, deck := .E, kind := .occupation
+    nameJa := "メイド", nameEn := "Maid"
+    minPlayers := 1 },
+  { id := 191, deck := .E, kind := .occupation
+    nameJa := "左官屋", nameEn := "Mason"
+    minPlayers := 1 },
+  { id := 192, deck := .E, kind := .occupation
+    nameJa := "パトロン", nameEn := "Patron"
+    minPlayers := 4 },
+  { id := 193, deck := .E, kind := .occupation
+    nameJa := "牧師", nameEn := "Pastor"
+    minPlayers := 4 },
+  { id := 194, deck := .E, kind := .occupation
+    nameJa := "鋤職人", nameEn := "Plough Driver"
+    minPlayers := 1 },
+  { id := 195, deck := .E, kind := .occupation
+    nameJa := "鋤鍛冶", nameEn := "Plough Maker"
+    minPlayers := 1 },
+  { id := 196, deck := .E, kind := .occupation
+    nameJa := "キノコ探し", nameEn := "Mushroom Collector"
+    minPlayers := 1 },
+  { id := 197, deck := .E, kind := .occupation
+    nameJa := "ほら吹き", nameEn := "Braggart"
+    minPlayers := 3 },
+  { id := 198, deck := .E, kind := .occupation
+    nameJa := "ネズミ捕り", nameEn := "Ratcatcher"
+    minPlayers := 3
+    prereq := .maxRound 9 },
+  { id := 199, deck := .E, kind := .occupation
+    nameJa := "改築屋", nameEn := "Renovator"
+    minPlayers := 1 },
+  { id := 200, deck := .E, kind := .occupation
+    nameJa := "修理屋", nameEn := "Conservator"
+    minPlayers := 1 },
+  { id := 201, deck := .E, kind := .occupation
+    nameJa := "牛使い", nameEn := "Cattle Whisperer"
     minPlayers := 4 }
 ]
 
