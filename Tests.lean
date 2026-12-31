@@ -952,6 +952,167 @@ private def testEMinorsBatchB (ctx : TestCtx) : IO Unit := do
   assertEq ctx "Feed Pellets boar=2" sFP.players[0]!.livestock.boar 2
   assertErr ctx "Feed Pellets double use rejected" (step sFP (.useHarvestCard p0 338 (.feedPellets .boar)))
 
+private def testEOccupationsBatch1 (ctx : TestCtx) : IO Unit := do
+  assertEq ctx "eOccupationCards Batch 1 count" eOccupationCards.length 19
+  let base := GameState.init5p
+  let reopen (st : GameState) : GameState :=
+    { st with
+      phase := .work p0
+      spaces := st.spaces.map (fun sp => { sp with occupants := [] })
+      players := st.players.modify 0 (fun p => { p with availableWorkers := 3 }) }
+  let sBase : GameState := {
+    base with
+    round := 5
+    spaces := #[
+      { id := .occupationBasic },
+      { id := .roundVegetable },
+      { id := .wood3, accumulated := 3 },
+      { id := .reedStoneWood, accumulated := 1 },
+      { id := .fishing, accumulated := 2 },
+      { id := .roundFences },
+      { id := .roundSowAndBake },
+      { id := .buildRoomsOrStables },
+      { id := .roundRenovation1 },
+      { id := .roundMajorOrMinor },
+      { id := .plow1Field },
+      { id := .dayLaborer }
+    ]
+    players := base.players
+      |>.modify 0 (fun p => { p with
+        handOccupations := [147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 160, 161, 162, 163, 164, 165]
+        handMinors := [21]
+        majors := [.fireplace2, .clayOven]
+        livestock := { sheep := 1, boar := 2, cattle := 1 }
+        supply := { wood := 15, clay := 10, reed := 5, stone := 5, food := 10, grain := 5, vegetable := 1 } })
+      |>.modify 1 (fun p => { p with
+        playedOccupations := [149, 155]
+        playedMinors := [12, 22]
+        majors := [.fireplace3]
+        supply := { food := 5, grain := 3 } })
+  }
+
+  -- 147 Land Agent: +1 veg on play, +1 grain on roundVegetable
+  let some s147 ← assertOk ctx "play Land Agent 147" (step sBase (.placeWorker p0 .occupationBasic (.playOccupation 147))) | return
+  assertEq ctx "Land Agent +1 veg on play" s147.players[0]!.supply.vegetable 2
+  let g147 := s147.players[0]!.supply.grain
+  let some s147v ← assertOk ctx "roundVegetable with Land Agent" (step (reopen s147) (.placeWorker p0 .roundVegetable)) | return
+  assertEq ctx "Land Agent +1 grain on roundVeg" s147v.players[0]!.supply.grain (g147 + 1)
+
+  -- 148 Academic: counts as 2 occupations for prereq
+  let s148 := { reopen s147v with
+    players := s147v.players.modify 0 fun p => { p with playedOccupations := [148] } }
+  assertEq ctx "Academic effectiveOccupationCount=2" s148.players[0]!.effectiveOccupationCount 2
+
+  -- 150 Baker: immediate bake on play + triggers P1's 149 Master Baker & 155 Bread Seller
+  let s150ready := { reopen s147v with
+    players := s147v.players.modify 0 fun p => { p with
+      playedOccupations := [147, 148, 149, 152, 153, 154, 155, 156, 157, 158, 160, 161, 162, 163, 165]
+      handOccupations := [150, 151, 164]
+      occupationsCount := 15 } }
+  let fP1_0 := s150ready.players[1]!.supply.food
+  let some s150p ← assertOk ctx "play Baker 150" (step s150ready (.placeWorker p0 .occupationBasic (.playOccupation 150))) | return
+  let some s150b ← assertOk ctx "Baker immediate bake 1 grain" (step s150p (.resolveChoice p0 (.bakeBread [(.major .clayOven, 1)]))) | return
+  -- P1 has 149 Master Baker (prompts) + 155 Bread Seller (+1 food from P0 baking 1 grain)
+  assertEq ctx "Bread Seller P1 +1 food from P0 bake" s150b.players[1]!.supply.food (fP1_0 + 1)
+  let some s149d ← assertOk ctx "P1 resolves Master Baker 149" (step s150b (.resolveChoice p1 (.bakeBread [(.major .fireplace3, 1)]))) | return
+  -- P1 gained fireplace3(2) + MasterBaker(1) + BreadSeller(1) = +4 more
+  assertEq ctx "Master Baker P1 total food" s149d.players[1]!.supply.food (fP1_0 + 5)
+
+  -- 152 Berry Picker + 164 Master Forester
+  let f152 := s149d.players[0]!.supply.food
+  let some s152 ← assertOk ctx "wood3 with Berry Picker 152" (step (reopen s149d) (.placeWorker p0 .wood3)) | return
+  assertEq ctx "Berry Picker +1 food on wood3" s152.players[0]!.supply.food (f152 + 1)
+  let some s164 ← assertOk ctx "play Master Forester 164" (step (reopen s152) (.placeWorker p0 .occupationBasic (.playOccupation 164))) | return
+  assertTrue ctx "Master Forester space 164 added" (s164.spaces.any (fun sp => sp.id == .cardSpace 164 p0))
+  let s164r := { reopen s164 with
+    phase := .work p1
+    spaces := s164.spaces.map (fun sp => if sp.id == .cardSpace 164 p0 then { sp with accumulated := 2 } else sp) }
+  let wP1_0 := s164r.players[1]!.supply.wood
+  let fP0_164 := s164r.players[0]!.supply.food
+  let some s164use ← assertOk ctx "P1 uses Master Forester 164" (step s164r (.placeWorker p1 (.cardSpace 164 p0))) | return
+  assertEq ctx "P1 got 2 wood from 164" s164use.players[1]!.supply.wood (wP1_0 + 2)
+  assertEq ctx "P0 got 2 food fee from 164" s164use.players[0]!.supply.food (fP0_164 + 2)
+
+  -- 153 Mendicant + 165 Yeoman Farmer
+  let p153 := { s164use.players[0]! with beggingCards := 3, playedOccupations := [153, 165], farm := Farm.initial, supply := {}, livestock := {} }
+  assertEq ctx "Mendicant waives 2 begging cards (3->1)" p153.scoreSummary.beggingCards 1
+  assertEq ctx "Yeoman Farmer offsets all 7 negative categories" p153.scoreSummary.bonusPoints (7 : Int)
+
+  -- 156 Brush Maker + 158 Turner + 162 Meat-seller
+  let f158 := s164use.players[0]!.supply.food
+  let some s158 ← assertOk ctx "Turner wood->food" (step (reopen s164use) (.convertToFood p0 .turnerWood 1)) | return
+  assertEq ctx "Turner +1 food" s158.players[0]!.supply.food (f158 + 1)
+  let some s162 ← assertOk ctx "Meat-seller cooks 2 boar (counts for Brush Maker)" (step s158 (.convertToFood p0 (.meatSeller .boar) 2)) | return
+  assertEq ctx "Meat-seller +6 food for 2 boar" s162.players[0]!.supply.food (f158 + 7)
+  assertEq ctx "Brush Maker boarCount=2" (s162.players[0]!.getCardCounter 156 "boarCount") 2
+  let pBrushOnly := { s162.players[0]! with playedOccupations := [156], playedMinors := [] }
+  assertEq ctx "Brush Maker 2 boar = +1 bonus" pBrushOnly.scoreSummary.bonusPoints (1 : Int)
+  assertEq ctx "Head of the Family 159 minPlayers=4" ((findCardSpec 159).map (·.minPlayers)) (some 4)
+
+  -- 157 Thatcher: -1 reed on Half-timbered House (21) and room build
+  let r157 := s162.players[0]!.supply.reed
+  let some s21 ← assertOk ctx "play Half-timbered House 21 with Thatcher" (step (reopen s162) (.placeWorker p0 .roundMajorOrMinor (.playMinor { cardId := 21 }))) | return
+  assertEq ctx "Thatcher made card 21 cost 0 reed" s21.players[0]!.supply.reed r157
+
+  -- 160 Farmer: 1st fence gives boar, 2nd fence gives cattle
+  let e1 : List FenceEdge := [
+    .horiz ⟨2, by decide⟩ ⟨4, by decide⟩, .horiz ⟨3, by decide⟩ ⟨4, by decide⟩,
+    .vert ⟨2, by decide⟩ ⟨4, by decide⟩, .vert ⟨2, by decide⟩ ⟨5, by decide⟩
+  ]
+  let s21r := { reopen s21 with
+    players := s21.players.modify 0 fun p => { p with livestock := { sheep := 0, boar := 0, cattle := 1 } } }
+  let some sF1 ← assertOk ctx "1st fence with Farmer 160" (step s21r (.placeWorker p0 .roundFences (.buildFences e1))) | return
+  assertEq ctx "Farmer 1st fence +1 boar" sF1.players[0]!.livestock.boar 1
+  let e2 : List FenceEdge := [
+    .horiz ⟨2, by decide⟩ ⟨3, by decide⟩, .horiz ⟨3, by decide⟩ ⟨3, by decide⟩,
+    .vert ⟨2, by decide⟩ ⟨3, by decide⟩
+  ]
+  let some sF2 ← assertOk ctx "2nd fence with Farmer 160" (step (reopen sF1) (.placeWorker p0 .roundFences (.buildFences e2))) | return
+  assertEq ctx "Farmer 2nd fence +1 cattle" sF2.players[0]!.livestock.cattle 2
+
+  -- 161 Fisherman: double fishing food, pay P1 (who has 12 and 22) 2 food
+  let fP0_161 := sF2.players[0]!.supply.food
+  let fP1_161 := sF2.players[1]!.supply.food
+  let some s161p ← assertOk ctx "fishing triggers Fisherman 161" (step (reopen sF2) (.placeWorker p0 .fishing)) | return
+  let some s161d ← assertOk ctx "Fisherman chooses double" (step s161p (.resolveChoice p0 (.fishermanDouble 2))) | return
+  -- P0 got 2 + 2 - 2(to P1) = +2 net
+  assertEq ctx "Fisherman net food +2" s161d.players[0]!.supply.food (fP0_161 + 2)
+  assertEq ctx "Fisherman paid P1 2 food for 2 tools" s161d.players[1]!.supply.food (fP1_161 + 2)
+
+  -- 163 Field Warden: share plow1Field occupied by P1
+  let s163r := { reopen s161d with
+    spaces := s161d.spaces.map (fun sp => if sp.id == .plow1Field then { sp with occupants := [p1] } else sp) }
+  let some s163 ← assertOk ctx "Field Warden 163 shares plow1Field" (step s163r (.placeWorker p0 .plow1Field (.plowField c20))) | return
+  assertEq ctx "Field Warden plowed field" s163.players[0]!.farm.fieldCount 1
+
+  -- 151 Master Builder: free room when rooms >= 5 (once)
+  let s151r := { reopen s163 with
+    players := s163.players.modify 0 fun p => { p with
+      playedOccupations := 151 :: p.playedOccupations
+      farm := p.farm
+        |>.setCell c01 { tile := .room, hasStable := false }
+        |>.setCell c02 { tile := .room, hasStable := false }
+        |>.setCell ⟨⟨1, by decide⟩, ⟨1, by decide⟩⟩ { tile := .room, hasStable := false } } }
+  let some s151d ← assertOk ctx "Master Builder free 6th room" (step s151r (.useCardAbility p0 151 (.freeBuildRoom ⟨⟨1, by decide⟩, ⟨2, by decide⟩⟩))) | return
+  assertEq ctx "Master Builder rooms=6" s151d.players[0]!.farm.roomCount 6
+  assertErr ctx "Master Builder double use rejected" (step s151d (.useCardAbility p0 151 (.freeBuildRoom ⟨⟨0, by decide⟩, ⟨3, by decide⟩⟩)))
+
+  -- 154 Master Brewer: harvest grain 1 -> 3 food
+  let s154r := { s151d with
+    phase := .harvestFeeding p0
+    players := s151d.players.modify 0 fun p => { p with usedHarvestCards := [] } }
+  let f154 := s154r.players[0]!.supply.food
+  let some s154d ← assertOk ctx "Master Brewer grain->3 food" (step s154r (.useHarvestCard p0 154)) | return
+  assertEq ctx "Master Brewer +3 food" s154d.players[0]!.supply.food (f154 + 3)
+  -- 150 Baker in harvest + 149 Master Baker interrupt resumes harvestFeeding p0
+  let s150hr := { s154d with
+    players := s154d.players
+      |>.modify 0 (fun p => { p with supply := { p.supply with grain := 2 } })
+      |>.modify 1 (fun p => { p with supply := { p.supply with grain := 1 } }) }
+  let some s150hp ← assertOk ctx "Baker 150 harvest bake" (step s150hr (.useHarvestCard p0 150 (.bakerBake [(.major .clayOven, 1)]))) | return
+  let some s150hd ← assertOk ctx "P1 resolves 149 inside harvest" (step s150hp (.resolveChoice p1 (.bakeBread [(.major .fireplace3, 1)]))) | return
+  assertEq ctx "resumes harvestFeeding p0 after Baker/MasterBaker" s150hd.phase (.harvestFeeding p0)
+
 private def testFull14RoundSimulation (ctx : TestCtx) : IO Unit := do
   let some stFinal ← assertOk ctx "14-round simulation completes" (simulateToEnd GameState.init5p 500) | return
   assertEq ctx "final round is 14" stFinal.round 14
@@ -970,6 +1131,7 @@ def main : IO UInt32 := do
   testCardDslHooksAndDraft ctx
   testEMinorsBatchA ctx
   testEMinorsBatchB ctx
+  testEOccupationsBatch1 ctx
   testJsonRpcAndPrivacy ctx
   testFull14RoundSimulation ctx
 

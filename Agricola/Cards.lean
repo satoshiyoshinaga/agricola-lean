@@ -1,13 +1,11 @@
 import Agricola.Card
 import Agricola.Cards.EMinors
+import Agricola.Cards.EOccupations
 
 namespace Agricola
 
 /-- 代表職業カード＋Iデッキ代表小進歩（Step 3-1 検証用） -/
 private def extraSampleCards : List CardSpec := [
-  { id := 159, deck := .E, kind := .occupation
-    nameJa := "家長", nameEn := "Head of the Family"
-    minPlayers := 1 },
   { id := 181, deck := .E, kind := .occupation
     nameJa := "コック", nameEn := "Cook"
     minPlayers := 1 },
@@ -23,9 +21,9 @@ private def extraSampleCards : List CardSpec := [
     createsActionSpace := true }
 ]
 
-/-- 登録済み全カード仕様一覧（Eデッキ小進歩 Batch A 32枚 + 代表カード5枚 = 37枚） -/
+/-- 登録済み全カード仕様一覧 -/
 def registeredCards : List CardSpec :=
-  eMinorCards ++ extraSampleCards
+  eMinorCards ++ eOccupationCards ++ extraSampleCards
 
 /-- 後方互換用の代表カードプール（ID 重複なし） -/
 def sampleCardPool : List CardSpec :=

@@ -6,6 +6,7 @@ import Agricola.MajorImprovement
 import Agricola.Board
 import Agricola.Card
 import Agricola.Cards.EMinors
+import Agricola.Cards.EOccupations
 import Agricola.Cards
 import Agricola.Game
 import Agricola.Cli
