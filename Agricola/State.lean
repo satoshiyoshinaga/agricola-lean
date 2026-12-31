@@ -191,6 +191,8 @@ inductive ChoiceOption where
   | leaveWoodOnSpace (space : ActionSpaceId) (amount : Nat)
   | leaveFoodOnSpace (space : ActionSpaceId)
   | fishermanDouble (extraFood : Nat)
+  | jugglerDouble (extraFood : Nat)
+  | bidCornProfiteer (seller : PlayerId)
   | playOccupation (cardId : CardId) (payment : CostPayment := {})
   | playMinorChoice (play : MinorPlay)
   | buyMajorChoice (purchase : MajorPurchase)
@@ -232,7 +234,9 @@ structure GameState where
   resumeTurnAfterPlayer : Option PlayerId := none
   resumePhase           : Option Phase := none
   feedingQueue          : List PlayerId := []
+  feedingQueueActive    : Bool := false
   pendingRoundEnd       : Bool := false
+  cornProfiteerPending  : Option PlayerId := none
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 累積仕様に従ってスペースを補充する -/
@@ -300,6 +304,7 @@ inductive FoodConversion where
   | turnerWood
   | meatSeller (item : CookItem)
   | quarrymanStone
+  | butcher (item : CookItem)
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
 /-- いつでも発動できるカード能力の引数 -/
@@ -312,6 +317,7 @@ inductive CardAbilityArg where
   | claySellerRes (res : Resource)
   | claySellerAnimal (anim : Animal)
   | activateLasso
+  | cornProfiteer
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/

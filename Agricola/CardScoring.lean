@@ -119,7 +119,13 @@ def cardEndgameBonus (p : PlayerState) : Int :=
       else if p.supply.vegetable == 5 then 1
       else 0
     else 0
-  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps
+  let hideFarmer : Int :=
+    if p.hasCard 236 then (Nat.min p.farm.unusedCount p.supply.food : Int)
+    else 0
+  let milkingHand : Int :=
+    if p.hasCard 246 then (p.livestock.cattle / 2 : Int)
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps + hideFarmer + milkingHand
 
 /-- 家畜の餌 (No.101): 得点計算直前に所有済みの家畜種ごとに収容可能な範囲で最大+1頭（全6順から得点最大を採用） -/
 private def bestAnimalFeedLivestock (p : PlayerState) : Livestock :=
