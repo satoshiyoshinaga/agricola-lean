@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Zero-dependency HTTP/SSE server wrapping the Lean 4 `agricola stdio` engine.
 
-Focus: Step 2-1 local playtest server for room creation (random seating,
-per-player time controls) and the 5-player 7-card draft PWA.
+Supports Step 2-2A:
+- Room setup with random seating, card/cardless modes, realtime Fisher clocks
+  and async turn-deadline clocks
+- 5-player 7-card draft & full 14-round gameplay via generic `/action` endpoint
+- Serves built Vite React+TS PWA assets from `web/dist` (fallback: `web/`)
 """
 
 from __future__ import annotations
@@ -22,19 +25,26 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BIN_PATH = ROOT_DIR / ".lake" / "build" / "bin" / "agricola"
+WEB_DIST_DIR = ROOT_DIR / "web" / "dist"
 WEB_DIR = ROOT_DIR / "web"
 LOCAL_CARD_DATA_PATH = ROOT_DIR / "data" / "eik_cards.json"
 
 MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": "application/json; charset=utf-8",
     ".webmanifest": "application/manifest+json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
     ".ico": "image/x-icon",
 }
+
+TURN_ADVANCING_ACTIONS = {"draftPick", "placeWorker", "resolveChoice", "confirmFeeding"}
 
 
 class LeanEngine:
@@ -138,6 +148,19 @@ def extract_phase_info(phase: Any) -> tuple[str, Any]:
     return ("unknown", phase)
 
 
+def extract_action_actor(action: Any) -> tuple[str | None, int | None]:
+    """Extract `(actionKind, playerSeat)` from a Lean `Action` JSON object."""
+    if not isinstance(action, dict) or len(action) != 1:
+        return (None, None)
+    kind, inner = next(iter(action.items()))
+    if not isinstance(inner, dict):
+        return (kind, None)
+    player = inner.get("player")
+    if isinstance(player, bool) or not isinstance(player, int):
+        return (kind, None)
+    return (kind, player)
+
+
 class Room:
     """Authoritative in-memory room state with per-seat tokens, clocks, and SSE subscribers."""
 
@@ -146,6 +169,10 @@ class Room:
         room_id: str,
         seed: int,
         player_names: list[str],
+        with_cards: bool,
+        use_draft: bool,
+        clock_mode: str,
+        async_turn_hours: int,
         time_enabled: bool,
         per_player_clocks: list[dict[str, int]],
         demo_mode: bool,
@@ -153,6 +180,10 @@ class Room:
     ) -> None:
         self.room_id = room_id
         self.seed = seed
+        self.with_cards = with_cards
+        self.use_draft = use_draft
+        self.clock_mode = clock_mode  # "realtime" | "async"
+        self.async_turn_hours = max(1, int(async_turn_hours))
         self.demo_mode = demo_mode
         self.lock = threading.Lock()
         self.created_at = time.time()
@@ -173,9 +204,14 @@ class Room:
 
         self.time_enabled = time_enabled
         self.clocks: list[dict[str, Any]] = []
-        now = time.monotonic()
+        now_mono = time.monotonic()
+        now_wall_ms = int(time.time() * 1000)
         for seat, orig_idx in enumerate(self.seat_order):
-            cfg = per_player_clocks[orig_idx] if 0 <= orig_idx < len(per_player_clocks) else {"initialSec": 1200, "incrementSec": 15}
+            cfg = (
+                per_player_clocks[orig_idx]
+                if 0 <= orig_idx < len(per_player_clocks)
+                else {"initialSec": 1200, "incrementSec": 15}
+            )
             init_sec = max(0, int(cfg.get("initialSec", 1200)))
             inc_sec = max(0, int(cfg.get("incrementSec", 15)))
             self.clocks.append(
@@ -183,52 +219,86 @@ class Room:
                     "initialSec": init_sec,
                     "incrementSec": inc_sec,
                     "remainingMs": init_sec * 1000,
-                    "runningSince": now if time_enabled else None,
+                    "runningSince": None,
+                    "deadlineMs": None,
                 }
             )
         self.subscribers: list[queue.Queue[str]] = []
+        self._sync_clocks_locked(now_mono, now_wall_ms)
 
-    def _sync_clocks_locked(self, now: float) -> None:
-        if not self.time_enabled:
-            for c in self.clocks:
-                c["runningSince"] = None
-            return
+    def _running_seats_locked(self) -> set[int]:
         phase_kind, phase_val = extract_phase_info(self.public_view.get("phase"))
-        running_seats: set[int] = set()
+        running: set[int] = set()
         if phase_kind == "draft":
             for seat, pv in enumerate(self.public_view.get("playerViews", [])):
                 if not pv.get("draftPicked", False):
-                    running_seats.add(seat)
+                    running.add(seat)
         elif phase_kind in ("work", "harvestFeeding"):
             if isinstance(phase_val, int) and 0 <= phase_val < 5:
-                running_seats.add(phase_val)
+                running.add(phase_val)
         elif phase_kind == "awaitingChoice" and isinstance(phase_val, dict):
             target = phase_val.get("player")
             if isinstance(target, int) and 0 <= target < 5:
-                running_seats.add(target)
+                running.add(target)
+        return running
+
+    def _sync_clocks_locked(self, now_mono: float, now_wall_ms: int) -> None:
+        if not self.time_enabled:
+            for c in self.clocks:
+                c["runningSince"] = None
+                c["deadlineMs"] = None
+            return
+
+        running_seats = self._running_seats_locked()
+        if self.clock_mode == "async":
+            for seat, c in enumerate(self.clocks):
+                c["runningSince"] = None
+                if seat in running_seats:
+                    if c["deadlineMs"] is None:
+                        c["deadlineMs"] = now_wall_ms + self.async_turn_hours * 3600 * 1000
+                else:
+                    c["deadlineMs"] = None
+            return
 
         for seat, c in enumerate(self.clocks):
+            c["deadlineMs"] = None
             since = c["runningSince"]
             if since is not None:
-                elapsed_ms = max(0, int((now - since) * 1000))
+                elapsed_ms = max(0, int((now_mono - since) * 1000))
                 c["remainingMs"] = max(0, c["remainingMs"] - elapsed_ms)
-            c["runningSince"] = now if seat in running_seats else None
+            c["runningSince"] = now_mono if seat in running_seats else None
 
-    def _clocks_snapshot_locked(self, now: float) -> list[dict[str, Any]]:
+    def _clocks_snapshot_locked(self, now_mono: float, now_wall_ms: int) -> list[dict[str, Any]]:
+        running_seats = self._running_seats_locked() if self.time_enabled else set()
         snaps: list[dict[str, Any]] = []
-        for c in self.clocks:
-            rem = c["remainingMs"]
-            running = self.time_enabled and c["runningSince"] is not None
-            if running:
-                rem = max(0, rem - max(0, int((now - c["runningSince"]) * 1000)))
-            snaps.append(
-                {
-                    "initialSec": c["initialSec"],
-                    "incrementSec": c["incrementSec"],
-                    "remainingMs": rem,
-                    "running": running,
-                }
-            )
+        for seat, c in enumerate(self.clocks):
+            if self.clock_mode == "async":
+                running = self.time_enabled and seat in running_seats
+                dl = c["deadlineMs"]
+                rem = max(0, dl - now_wall_ms) if (running and dl is not None) else 0
+                snaps.append(
+                    {
+                        "initialSec": self.async_turn_hours * 3600,
+                        "incrementSec": 0,
+                        "remainingMs": rem,
+                        "deadlineMs": dl,
+                        "running": running,
+                    }
+                )
+            else:
+                rem = c["remainingMs"]
+                running = self.time_enabled and c["runningSince"] is not None
+                if running:
+                    rem = max(0, rem - max(0, int((now_mono - c["runningSince"]) * 1000)))
+                snaps.append(
+                    {
+                        "initialSec": c["initialSec"],
+                        "incrementSec": c["incrementSec"],
+                        "remainingMs": rem,
+                        "deadlineMs": None,
+                        "running": running,
+                    }
+                )
         return snaps
 
     def authorize_locked(self, seat: int, token: str | None) -> bool:
@@ -240,16 +310,22 @@ class Room:
 
     def view_for_seat(self, seat: int, base_url: str) -> dict[str, Any]:
         with self.lock:
-            now = time.monotonic()
+            now_mono = time.monotonic()
+            now_wall_ms = int(time.time() * 1000)
             phase_kind, phase_val = extract_phase_info(self.public_view.get("phase"))
-            clocks_snap = self._clocks_snapshot_locked(now)
-            share_urls: list[str] = []
-            for s in range(5):
-                share_urls.append(f"{base_url}/?room={self.room_id}&seat={s}&token={self.seat_tokens[s]}")
+            clocks_snap = self._clocks_snapshot_locked(now_mono, now_wall_ms)
+            share_urls = [
+                f"{base_url}/?room={self.room_id}&seat={s}&token={self.seat_tokens[s]}"
+                for s in range(5)
+            ]
             return {
                 "roomId": self.room_id,
                 "seed": self.seed,
                 "version": self.version,
+                "withCards": self.with_cards,
+                "useDraft": self.use_draft,
+                "clockMode": self.clock_mode,
+                "asyncTurnHours": self.async_turn_hours,
                 "demoMode": self.demo_mode,
                 "timeEnabled": self.time_enabled,
                 "phaseKind": phase_kind,
@@ -261,7 +337,7 @@ class Room:
                 "publicView": self.public_view,
                 "privateHand": self.private_hands[seat],
                 "shareUrls": share_urls if self.demo_mode or seat == 0 else [],
-                "serverTimeMs": int(time.time() * 1000),
+                "serverTimeMs": now_wall_ms,
             }
 
     def broadcast_locked(self, event_name: str) -> None:
@@ -285,6 +361,12 @@ class AppState:
         self.rooms_lock = threading.Lock()
 
 
+def active_static_dir() -> Path:
+    if (WEB_DIST_DIR / "index.html").is_file():
+        return WEB_DIST_DIR
+    return WEB_DIR
+
+
 def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -297,12 +379,18 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
             proto = self.headers.get("X-Forwarded-Proto", "http")
             return f"{proto}://{host}"
 
+        def _send_cors_headers(self) -> None:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
         def _send_json(self, status: int, data: dict[str, Any]) -> None:
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -314,19 +402,25 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
             return json.loads(raw)
 
         def _serve_static(self, rel_path: str) -> None:
+            root = active_static_dir().resolve()
             clean = rel_path.lstrip("/") or "index.html"
             if ".." in clean.split("/"):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "invalid path"})
                 return
-            target = (WEB_DIR / clean).resolve()
-            if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
-                target = WEB_DIR / "index.html"
+            target = (root / clean).resolve()
+            if not str(target).startswith(str(root)) or not target.is_file():
+                target = root / "index.html"
             data = target.read_bytes()
             ctype = MIME_TYPES.get(target.suffix.lower(), "application/octet-stream")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-cache" if target.name in ("index.html", "sw.js", "app.js") else "max-age=3600")
+            cache_ctrl = (
+                "no-cache"
+                if target.name in ("index.html", "sw.js", "manifest.webmanifest")
+                else "max-age=3600"
+            )
+            self.send_header("Cache-Control", cache_ctrl)
             self.end_headers()
             self.wfile.write(data)
 
@@ -340,6 +434,7 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
             self.send_header("X-Accel-Buffering", "no")
+            self._send_cors_headers()
             self.end_headers()
             try:
                 self.wfile.write(f"data: {init_payload}\n\n".encode("utf-8"))
@@ -358,13 +453,91 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                     if q in room.subscribers:
                         room.subscribers.remove(q)
 
+        def _apply_room_action(self, room: Room, seat: int, token: str | None, action: dict[str, Any]) -> None:
+            action_kind, actor = extract_action_actor(action)
+            if action_kind is None or actor is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "action JSON に player が必要です"})
+                return
+            if actor != seat:
+                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "自分の席以外のアクションは送信できません"})
+                return
+
+            with room.lock:
+                if not room.authorize_locked(seat, token):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "この席のアクセストークンが一致しません"})
+                    return
+                prev_phase_kind, prev_phase_val = extract_phase_info(room.public_view.get("phase"))
+                now_mono = time.monotonic()
+                now_wall_ms = int(time.time() * 1000)
+                room._sync_clocks_locked(now_mono, now_wall_ms)
+
+                step_res = app.engine.request(
+                    {
+                        "cmd": "step",
+                        "state": room.state,
+                        "action": action,
+                    }
+                )
+                if not step_res.get("ok"):
+                    self._send_json(
+                        HTTPStatus.CONFLICT,
+                        {
+                            "ok": False,
+                            "kind": step_res.get("kind", "gameError"),
+                            "message": step_res.get("message", "アクションを実行できませんでした"),
+                        },
+                    )
+                    return
+
+                if room.time_enabled and room.clock_mode == "realtime" and action_kind in TURN_ADVANCING_ACTIONS:
+                    room.clocks[seat]["remainingMs"] += room.clocks[seat]["incrementSec"] * 1000
+
+                room.state = step_res["state"]
+                room.public_view = step_res["publicView"]
+                room.private_hands = step_res["privateHands"]
+                room.version += 1
+                room.updated_at = time.time()
+                room._sync_clocks_locked(now_mono, now_wall_ms)
+
+                new_phase_kind, new_phase_val = extract_phase_info(room.public_view.get("phase"))
+                if new_phase_kind == "gameOver":
+                    event_name = "gameOver"
+                elif prev_phase_kind == "draft" and new_phase_kind == "work":
+                    event_name = "draftComplete"
+                elif prev_phase_kind == "draft" and new_phase_kind == "draft" and new_phase_val != prev_phase_val:
+                    event_name = "rotated"
+                elif prev_phase_kind == "draft" and action_kind == "draftPick":
+                    event_name = "picked"
+                elif prev_phase_kind != "harvestFeeding" and new_phase_kind == "harvestFeeding":
+                    event_name = "harvestStarted"
+                else:
+                    event_name = "stateUpdated"
+
+                room.broadcast_locked(event_name)
+
+            payload = room.view_for_seat(seat, self._base_url())
+            self._send_json(HTTPStatus.OK, {"ok": True, "event": event_name, **payload})
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self._send_cors_headers()
+            self.end_headers()
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)
 
             if path == "/api/health":
-                self._send_json(HTTPStatus.OK, {"ok": True, "cards": len(app.cards), "hasLocalText": app.has_local_text})
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "cards": len(app.cards),
+                        "hasLocalText": app.has_local_text,
+                        "servingDir": str(active_static_dir().name),
+                    },
+                )
                 return
 
             if path == "/api/cards":
@@ -418,7 +591,10 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                     return
 
                 raw_names = body.get("playerNames") or []
-                names = [str(raw_names[i]).strip() if i < len(raw_names) and str(raw_names[i]).strip() else f"プレイヤー{i + 1}" for i in range(5)]
+                names = [
+                    str(raw_names[i]).strip() if i < len(raw_names) and str(raw_names[i]).strip() else f"プレイヤー{i + 1}"
+                    for i in range(5)
+                ]
 
                 seed_raw = body.get("seed")
                 if seed_raw is None or str(seed_raw).strip() == "":
@@ -429,6 +605,16 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                     except (TypeError, ValueError):
                         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "シード値は自然数で入力してください"})
                         return
+
+                with_cards = bool(body.get("withCards", True))
+                use_draft = bool(body.get("useDraft", with_cards)) if with_cards else False
+                clock_mode = str(body.get("clockMode", "realtime"))
+                if clock_mode not in ("realtime", "async"):
+                    clock_mode = "realtime"
+                try:
+                    async_turn_hours = max(1, int(body.get("asyncTurnHours", 24)))
+                except (TypeError, ValueError):
+                    async_turn_hours = 24
 
                 tc = body.get("timeControl") or {}
                 time_enabled = bool(tc.get("enabled", True))
@@ -445,14 +631,31 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
 
                 demo_mode = bool(body.get("demoMode", True))
                 eng_res = app.engine.request(
-                    {"cmd": "init", "seed": seed, "withSampleCards": True, "useDraft": True}
+                    {
+                        "cmd": "init",
+                        "seed": seed,
+                        "withSampleCards": with_cards,
+                        "useDraft": use_draft,
+                    }
                 )
                 if not eng_res.get("ok"):
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "message": eng_res.get("message", "init failed")})
                     return
 
                 room_id = secrets.token_hex(4)
-                room = Room(room_id, seed, names, time_enabled, per_player, demo_mode, eng_res)
+                room = Room(
+                    room_id=room_id,
+                    seed=seed,
+                    player_names=names,
+                    with_cards=with_cards,
+                    use_draft=use_draft,
+                    clock_mode=clock_mode,
+                    async_turn_hours=async_turn_hours,
+                    time_enabled=time_enabled,
+                    per_player_clocks=per_player,
+                    demo_mode=demo_mode,
+                    engine_res=eng_res,
+                )
                 with app.rooms_lock:
                     app.rooms[room_id] = room
 
@@ -471,6 +674,24 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                 return
 
             parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "rooms" and parts[3] == "action":
+                room_id = parts[2]
+                with app.rooms_lock:
+                    room = app.rooms.get(room_id)
+                if room is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "message": "ルームが見つかりません"})
+                    return
+                try:
+                    body = self._read_json_body()
+                    seat = int(body["seat"])
+                    token = body.get("token")
+                    action = body["action"]
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": f"invalid request: {exc}"})
+                    return
+                self._apply_room_action(room, seat, token, action)
+                return
+
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "rooms" and parts[3] == "draft-pick":
                 room_id = parts[2]
                 with app.rooms_lock:
@@ -487,56 +708,8 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": f"invalid request: {exc}"})
                     return
-
-                with room.lock:
-                    if not room.authorize_locked(seat, token):
-                        self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "この席のアクセストークンが一致しません"})
-                        return
-                    prev_phase_kind, prev_phase_val = extract_phase_info(room.public_view.get("phase"))
-                    now = time.monotonic()
-                    room._sync_clocks_locked(now)
-
-                    step_res = app.engine.request(
-                        {
-                            "cmd": "step",
-                            "state": room.state,
-                            "action": {
-                                "draftPick": {
-                                    "player": seat,
-                                    "occupation": occupation,
-                                    "minor": minor,
-                                }
-                            },
-                        }
-                    )
-                    if not step_res.get("ok"):
-                        self._send_json(
-                            HTTPStatus.CONFLICT,
-                            {
-                                "ok": False,
-                                "kind": step_res.get("kind", "gameError"),
-                                "message": step_res.get("message", "選択を確定できませんでした"),
-                            },
-                        )
-                        return
-
-                    if room.time_enabled:
-                        room.clocks[seat]["remainingMs"] += room.clocks[seat]["incrementSec"] * 1000
-
-                    room.state = step_res["state"]
-                    room.public_view = step_res["publicView"]
-                    room.private_hands = step_res["privateHands"]
-                    room.version += 1
-                    room.updated_at = time.time()
-                    room._sync_clocks_locked(now)
-
-                    new_phase_kind, new_phase_val = extract_phase_info(room.public_view.get("phase"))
-                    rotated = prev_phase_kind == "draft" and (new_phase_kind != "draft" or new_phase_val != prev_phase_val)
-                    event_name = "draftComplete" if new_phase_kind == "work" else ("rotated" if rotated else "picked")
-                    room.broadcast_locked(event_name)
-
-                payload = room.view_for_seat(seat, self._base_url())
-                self._send_json(HTTPStatus.OK, {"ok": True, "event": event_name, **payload})
+                action = {"draftPick": {"player": seat, "occupation": occupation, "minor": minor}}
+                self._apply_room_action(room, seat, token, action)
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "message": "not found"})
@@ -545,7 +718,7 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agricola Lean 4 local HTTP/SSE draft server")
+    parser = argparse.ArgumentParser(description="Agricola Lean 4 local HTTP/SSE server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (use 0.0.0.0 for LAN/phone access)")
     parser.add_argument("--port", type=int, default=8787, help="Bind port (default: 8787)")
     args = parser.parse_args()
@@ -554,6 +727,7 @@ def main() -> None:
     app = AppState(engine)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app))
     print(f"[agricola] Loaded {len(app.cards)} cards (localText={app.has_local_text})")
+    print(f"[agricola] Static dir: {active_static_dir()}")
     print(f"[agricola] Serving PWA at http://{args.host}:{args.port}")
     try:
         server.serve_forever()

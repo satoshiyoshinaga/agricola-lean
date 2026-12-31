@@ -1,7 +1,7 @@
 {
-  "name": "アグリコラ ドラフト（5人戦）",
+  "name": "アグリコラ（5人戦）",
   "short_name": "アグリコラ",
-  "description": "旧版アグリコラ（E/I/K）5人戦 7枚ドラフト試遊 PWA",
+  "description": "旧版アグリコラ（E/I/K）5人戦 モバイルPWA",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

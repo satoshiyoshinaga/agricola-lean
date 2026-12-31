@@ -7,3 +7,5 @@ data/
 GEMINI.md
 __pycache__/
 *.pyc
+web/node_modules/
+web/dist/
