@@ -73,7 +73,41 @@ def kOccupationCards : List CardSpec := [
   { id := 296, deck := .K, kind := .occupation
     nameJa := "種屋", nameEn := "Seed Seller", minPlayers := 3 },
   { id := 297, deck := .K, kind := .occupation
-    nameJa := "羊農", nameEn := "Sheep Farmer", minPlayers := 3 }
+    nameJa := "羊農", nameEn := "Sheep Farmer", minPlayers := 3 },
+  { id := 298, deck := .K, kind := .occupation
+    nameJa := "羊番", nameEn := "Shepherd Boy", minPlayers := 4 },
+  { id := 299, deck := .K, kind := .occupation
+    nameJa := "畜殺人", nameEn := "Slaughterman", minPlayers := 3 },
+  { id := 300, deck := .K, kind := .occupation
+    nameJa := "火酒作り", nameEn := "Schnaps Distiller", minPlayers := 1 },
+  { id := 301, deck := .K, kind := .occupation
+    nameJa := "彫刻家", nameEn := "Wood Carver", minPlayers := 1 },
+  { id := 302, deck := .K, kind := .occupation
+    nameJa := "猪使い", nameEn := "Pig Whisperer", minPlayers := 4 },
+  { id := 303, deck := .K, kind := .occupation
+    nameJa := "石打ち", nameEn := "Stone Breaker", minPlayers := 4 },
+  { id := 304, deck := .K, kind := .occupation
+    nameJa := "獣医", nameEn := "Veterinarian", minPlayers := 4
+    initialCounters := [("white", 4), ("black", 3), ("brown", 2)] },
+  { id := 305, deck := .K, kind := .occupation
+    nameJa := "家畜主", nameEn := "Animal Handler", minPlayers := 4 },
+  { id := 306, deck := .K, kind := .occupation
+    nameJa := "調教師", nameEn := "Animal Tamer", minPlayers := 1 },
+  { id := 307, deck := .K, kind := .occupation
+    nameJa := "家畜飼い", nameEn := "Animal Breeder", minPlayers := 4 },
+  { id := 308, deck := .K, kind := .occupation
+    nameJa := "職場長", nameEn := "Foreman", minPlayers := 4 },
+  { id := 309, deck := .K, kind := .occupation
+    nameJa := "織工", nameEn := "Weaver", minPlayers := 4 },
+  { id := 310, deck := .K, kind := .occupation
+    nameJa := "資材商人", nameEn := "Resource Seller", minPlayers := 1
+    initialResourceStack := [.wood, .clay, .reed, .clay, .stone, .clay, .stone] },
+  { id := 311, deck := .K, kind := .occupation
+    nameJa := "魔術使い", nameEn := "Magician", minPlayers := 4 },
+  { id := 312, deck := .K, kind := .occupation
+    nameJa := "柵見張り", nameEn := "Fence Overseer", minPlayers := 1 },
+  { id := 342, deck := .K, kind := .occupation
+    nameJa := "猛獣使い", nameEn := "Animal Trainer", minPlayers := 4 }
 ]
 
 end Agricola

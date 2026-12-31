@@ -226,30 +226,39 @@ def initCardRuntime? (spec : CardSpec) : Option CardRuntimeState :=
     }
 
 
-/-- 複合コスト（`both` / `either`）を含む `CardCost` に葦・レンガ・石材の割引を再帰適用する -/
-def discountCardCost (cost : CardCost) (reedDisc clayDisc stoneDisc : Nat) : CardCost :=
+/-- 複合コスト（`both` / `either`）を含む `CardCost` に葦・レンガ・石材・木材の割引を再帰適用する -/
+def discountCardCost (cost : CardCost) (reedDisc clayDisc stoneDisc : Nat) (woodDisc : Nat := 0) : CardCost :=
   match cost with
   | .supply s =>
     .supply { s with
+      wood  := if s.wood > woodDisc then s.wood - woodDisc else 0
       reed  := if s.reed > reedDisc then s.reed - reedDisc else 0
       clay  := if s.clay > clayDisc then s.clay - clayDisc else 0
       stone := if s.stone > stoneDisc then s.stone - stoneDisc else 0 }
   | .both a b =>
-    .both (discountCardCost a reedDisc clayDisc stoneDisc)
-          (discountCardCost b reedDisc clayDisc stoneDisc)
+    .both (discountCardCost a reedDisc clayDisc stoneDisc woodDisc)
+          (discountCardCost b reedDisc clayDisc stoneDisc woodDisc)
   | .either a b =>
-    .either (discountCardCost a reedDisc clayDisc stoneDisc)
-            (discountCardCost b reedDisc clayDisc stoneDisc)
+    .either (discountCardCost a reedDisc clayDisc stoneDisc woodDisc)
+            (discountCardCost b reedDisc clayDisc stoneDisc woodDisc)
   | other => other
 
 
-/-- 畜殺場 (No.97): 他家が家畜を食料に変換するたびに所有者へ食料1 -/
+/-- `CardCost` が木材コストを1以上含むか判定（彫刻家 No.301 用） -/
+def costHasWood : CardCost → Bool
+  | .supply s   => s.wood > 0
+  | .both a b   => costHasWood a || costHasWood b
+  | .either a b => costHasWood a || costHasWood b
+  | _           => false
+
+
+/-- 畜殺場 (No.97) / 畜殺人 (No.299): 他家が家畜を食料に変換するたびに所有者へ食料1 -/
 def applySlaughterhouse (players : Array PlayerState) (actor : PlayerId) (isAnimal : Bool) :
     Array PlayerState :=
   if !isAnimal then players
   else
     players.map fun pl =>
-      if pl.id != actor && pl.hasCard 97 then
+      if pl.id != actor && (pl.hasCard 97 || pl.hasCard 299) then
         { pl with supply := pl.supply.add .food 1 }
       else pl
 

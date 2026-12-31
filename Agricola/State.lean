@@ -69,6 +69,12 @@ structure PlayerState where
   reedHutMember            : Bool := false
   /-- 鋤手（No.293）の畑耕作予定ラウンド一覧 -/
   scheduledPlows           : List Nat := []
+  /-- 家畜主（No.305）の家畜購入予定 `(targetRound, animal)` -/
+  scheduledAnimalHandler   : List (Nat × Animal) := []
+  /-- 彫刻家（No.301）の今ラウンド木材-1使用済みフラグ -/
+  woodCarverUsed           : Bool := false
+  /-- 柵見張り（No.312）の今ラウンド使用済みフラグ -/
+  fenceOverseerUsed        : Bool := false
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -249,6 +255,9 @@ inductive ChoiceOption where
   | acrobatMove (space : ActionSpaceId) (opt : PlacementOption := .none)
   | distributeWood (eachAmt : Nat)
   | countrymanMove (space : ActionSpaceId) (opt : PlacementOption := .none)
+  | buyAnimalPair (anim : Animal)
+  | placeBonusFood (space : ActionSpaceId)
+  | animalTrainerBuy (anim : Animal)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 自分または他家のアクションで発生する割り込みプロンプト -/
@@ -377,6 +386,7 @@ inductive CardAbilityArg where
   | placePeltsFood (count : Nat)
   | placeBasinWood (count : Nat)
   | sheepFarmerTrade
+  | stoneBreakerRenovate (clayForReed : Nat := 0)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/
