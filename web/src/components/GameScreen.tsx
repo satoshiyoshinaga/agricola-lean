@@ -24,7 +24,7 @@ import {
   type MajorImprovementId,
   type PendingPrompt,
   type PlacementOption,
-  type RoomPayload,
+  type PlayingRoomPayload,
   type SpaceState,
 } from "../types/agricola";
 import { ActionSheet } from "./ActionSheet";
@@ -36,7 +36,7 @@ import { FarmGrid } from "./FarmGrid";
 import { HarvestModal } from "./HarvestModal";
 
 interface GameScreenProps {
-  room: RoomPayload;
+  room: PlayingRoomPayload;
   cardsById: Map<number, CardCatalogEntry>;
   submitting: boolean;
   onPlaceWorker: (space: ActionSpaceId, opt: PlacementOption) => void;

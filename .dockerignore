@@ -1,0 +1,13 @@
+.git
+.github
+.githooks
+.lake
+data
+GEMINI.md
+Tests.lean
+web/node_modules
+web/dist
+__pycache__
+*.pyc
+.env
+.env.*

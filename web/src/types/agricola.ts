@@ -234,13 +234,34 @@ export interface ClockSnapshot {
   running: boolean;
 }
 
-export type PhaseKind = "draft" | "work" | "awaitingChoice" | "harvestFeeding" | "gameOver";
+export type PhaseKind = "waiting" | "draft" | "work" | "awaitingChoice" | "harvestFeeding" | "gameOver";
+export type RoomStatus = "waiting" | "playing" | "finished";
+
+export interface LobbySlot {
+  slot: number;
+  name: string;
+  uid: string | null;
+  isHost: boolean;
+  joinedAtMs: number | null;
+}
+
+export interface RuntimeConfig {
+  ok: boolean;
+  authMode: "dev" | "firebase";
+  storageMode: "memory" | "firestore";
+  firebaseConfig: Record<string, string> | null;
+}
 
 export interface RoomPayload {
   ok: boolean;
   roomId: string;
-  seed: number;
+  status: RoomStatus;
+  seed?: number | null;
   version: number;
+  hostUid: string;
+  isHost: boolean;
+  mySlot: number | null;
+  lobbySlots: LobbySlot[];
   withCards: boolean;
   useDraft: boolean;
   clockMode: "realtime" | "async";
@@ -251,16 +272,23 @@ export interface RoomPayload {
   phaseValue: number | PendingPrompt | null;
   seatOrder: number[];
   seatNames: string[];
+  uidBySeat?: (string | null)[];
   seat: number;
   clocks: ClockSnapshot[];
-  publicView: PublicGameView;
-  privateHand: PrivateHandView;
+  publicView: PublicGameView | null;
+  privateHand: PrivateHandView | null;
   shareUrls: string[];
+  inviteUrl?: string | null;
   seatTokens?: string[];
   event?: string;
   serverTimeMs: number;
   message?: string;
 }
+
+export type PlayingRoomPayload = RoomPayload & {
+  publicView: PublicGameView;
+  privateHand: PrivateHandView;
+};
 
 export type EquipmentRef = { major: { id: MajorImprovementId } } | { card: { id: number } };
 

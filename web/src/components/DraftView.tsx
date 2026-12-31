@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { shortSeatLabel, type CardCatalogEntry, type RoomPayload } from "../types/agricola";
+import { shortSeatLabel, type CardCatalogEntry, type PlayingRoomPayload } from "../types/agricola";
 import { CardItem } from "./CardItem";
 
 interface DraftViewProps {
-  room: RoomPayload;
+  room: PlayingRoomPayload;
   cardsById: Map<number, CardCatalogEntry>;
   submitting: boolean;
   onDraftPick: (occId: number, minorId: number) => void;

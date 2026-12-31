@@ -220,6 +220,8 @@ input[type="number"].compact {
   padding: 6px 10px;
   font-size: 0.78rem;
   border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-row {
