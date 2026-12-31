@@ -158,11 +158,42 @@ def mkPrivateHands (st : GameState) : Array PrivateHandView :=
       draftPicked     := p.draftPicked
       activePrompt    := promptOpt }
 
+/-- カードカタログ公開エントリ（公式説明全文は含めない構造化メタデータ） -/
+structure CardCatalogEntry where
+  id           : CardId
+  deck         : DeckId
+  kind         : CardKind
+  nameJa       : String
+  nameEn       : String
+  minPlayers   : Nat
+  basePoints   : Int
+  passLeft     : Bool
+  hasBreadIcon : Bool
+  hasPanIcon   : Bool
+  isOven       : Bool
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
+/-- 登録済み全カードの公開カタログを構築する -/
+def cardCatalog : List CardCatalogEntry :=
+  registeredCards.map fun s =>
+    { id           := s.id
+      deck         := s.deck
+      kind         := s.kind
+      nameJa       := s.nameJa
+      nameEn       := s.nameEn
+      minPlayers   := s.minPlayers
+      basePoints   := s.basePoints
+      passLeft     := s.passLeft
+      hasBreadIcon := s.hasBreadIcon
+      hasPanIcon   := s.hasPanIcon
+      isOven       := s.isOven }
+
 /-- JSON CLI / RPC リクエスト種別 -/
 inductive CliRequest where
   | init (seed : Option Nat) (withSampleCards : Bool := false) (useDraft : Bool := false)
   | step (state : GameState) (action : Action)
   | view (state : GameState)
+  | cards
   deriving Repr
 
 /-- JSON 文字列を `CliRequest` にパースする -/
@@ -193,6 +224,8 @@ def parseCliRequest (raw : String) : Except String CliRequest := do
   | "view" =>
     let st : GameState ← j.getObjValAs? GameState "state"
     pure (.view st)
+  | "cards" =>
+    pure .cards
   | other =>
     throw s!"unknown cmd: {other}"
 
@@ -241,6 +274,11 @@ def handleJsonRequest (raw : String) : String :=
   | .error msg => parseErrorJson msg
   | .ok (.init seed withSampleCards useDraft) => initResponseJson seed withSampleCards useDraft
   | .ok (.view st) => okResponseJson st
+  | .ok .cards =>
+    (Json.mkObj [
+      ("ok", toJson true),
+      ("cards", toJson cardCatalog)
+    ]).compress
   | .ok (.step st act) =>
     match step st act with
     | .ok st' => okResponseJson st'

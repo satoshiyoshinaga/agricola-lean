@@ -5,3 +5,5 @@
 !.env.example
 data/
 GEMINI.md
+__pycache__/
+*.pyc

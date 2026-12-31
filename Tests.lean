@@ -519,6 +519,14 @@ private def testJsonRpcAndPrivacy (ctx : TestCtx) : IO Unit := do
   assertTrue ctx "non-target privateHand lacks prompt options" (!containsSubstr privP0Str "55555")
   assertTrue ctx "target privateHand contains prompt options" (containsSubstr privP2Str "55555")
 
+  -- Card catalog command returns all 308 registered cards
+  let cardsRespStr := handleJsonRequest "{\"cmd\":\"cards\"}"
+  let some cardsJ ← assertOk ctx "parse cards cmd json" (Json.parse cardsRespStr) | return
+  let some cardsOk ← assertOk ctx "cards cmd ok field" (cardsJ.getObjValAs? Bool "ok") | return
+  assertEq ctx "cards cmd ok" cardsOk true
+  let some cardsArr ← assertOk ctx "decode cards catalog" (cardsJ.getObjValAs? (Array CardCatalogEntry) "cards") | return
+  assertEq ctx "cards catalog count is 308" cardsArr.size 308
+
 private def firstEmptyField (f : Farm) : Option Coord :=
   allCoords.find? fun c => match (f.getCell c).tile with | .field none => true | _ => false
 

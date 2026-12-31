@@ -1,0 +1,18 @@
+{
+  "name": "アグリコラ ドラフト（5人戦）",
+  "short_name": "アグリコラ",
+  "description": "旧版アグリコラ（E/I/K）5人戦 7枚ドラフト試遊 PWA",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4efe2",
+  "theme_color": "#3d5a3e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
