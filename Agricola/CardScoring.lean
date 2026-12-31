@@ -184,7 +184,15 @@ def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerS
   let maxRoad := allPlayers.foldl (fun m pl => Nat.max m (roadRank pl)) 0
   let roadBonus : Int :=
     if maxRoad > 0 && roadRank p == maxRoad then 2 else 0
-  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus }
+  let villageElder : Int :=
+    if allPlayers.any (·.hasCard 221) then
+      let impCnt (pl : PlayerState) := pl.majors.length + pl.playedMinors.length
+      let maxImp := allPlayers.foldl (fun m pl => Nat.max m (impCnt pl)) 0
+      if impCnt p == maxImp then 3 else 0
+    else 0
+  let churchWarden : Int :=
+    if allPlayers.any (·.hasCard 227) && p.r14WorkersPlaced ≥ 5 then 3 else 0
+  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus + villageElder + churchWarden }
 
 /-- プレイヤーの現在得点を計算する -/
 def PlayerState.score (p : PlayerState) : Int :=

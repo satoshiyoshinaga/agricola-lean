@@ -198,6 +198,7 @@ inductive ChoiceOption where
   | sowVirtualCard (cardId : CardId)
   | takeClayOrPoints (takePoints : Bool)
   | takeFoodOrPoints (takePoints : Bool)
+  | buyResourceFrom (seller : PlayerId) (res : Resource) (amount : Nat) (foodCost : Nat)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 自分または他家のアクションで発生する割り込みプロンプト -/
@@ -320,6 +321,7 @@ inductive HarvestCardArg where
   | bakerBake (bakes : List (EquipmentRef × Nat))
   | handMill (grainCount : Nat)
   | cornStorehouse (coords : List Coord)
+  | harvestHelper (target : PlayerId) (coord : Coord)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- ワーカー配置時の追加オプション -/

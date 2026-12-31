@@ -73,6 +73,7 @@ def ActionSpaceId.accumSpec : ActionSpaceId → AccumSpec
   | .roundStone2                  => .resource .stone 1
   | .roundCattle                  => .animal .cattle 1
   | .cardSpace 164 _              => .resource .wood 2
+  | .cardSpace 230 _              => .resource .clay 1
   | _                             => .none
 
 /-- 5人戦でラウンド1から公開されている基本16マス（共通10＋5人戦追加6） -/
