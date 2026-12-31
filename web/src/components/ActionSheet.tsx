@@ -275,6 +275,9 @@ export function ActionSheet({
                     {mm.bakeMax ? `, 上限${mm.bakeMax}` : ""}）
                   </span>
                   <input
+                    id={`bake-major-${m}`}
+                    name={`bakeMajor_${m}`}
+                    aria-label={`${mm.nameJa}のパン焼き数`}
                     type="number"
                     className="compact"
                     min={0}
@@ -299,6 +302,9 @@ export function ActionSheet({
                     {c.bakeSpec?.[0] ? `, 上限${c.bakeSpec[0]}` : ""}）
                   </span>
                   <input
+                    id={`bake-card-${c.id}`}
+                    name={`bakeCard_${c.id}`}
+                    aria-label={`${c.nameJa}のパン焼き数`}
                     type="number"
                     className="compact"
                     min={0}
@@ -330,6 +336,9 @@ export function ActionSheet({
           <div className="field-row" style={{ justifyContent: "space-between" }}>
             <span className="xsmall">レンガの屋根 (#36): 葦の代わりに煉を使う数</span>
             <input
+              id="clay-for-reed"
+              name="clayForReed"
+              aria-label="葦の代わりに使うレンガ数"
               type="number"
               className="compact"
               min={0}
@@ -343,6 +352,8 @@ export function ActionSheet({
           <label className="toggle-row" style={{ marginTop: 4 }}>
             <span className="xsmall">レンガの柱 (#37): 代替コストを使う</span>
             <input
+              id="use-clay-supports"
+              name="useClaySupports"
               type="checkbox"
               checked={useClaySupports}
               onChange={(e) => setUseClaySupports(e.target.checked)}
@@ -353,6 +364,8 @@ export function ActionSheet({
           <label className="toggle-row" style={{ marginTop: 4 }}>
             <span className="xsmall">修理屋 (#200): 木から石へ直接改築</span>
             <input
+              id="skip-to-stone"
+              name="skipToStone"
               type="checkbox"
               checked={skipToStone}
               onChange={(e) => setSkipToStone(e.target.checked)}
@@ -381,6 +394,8 @@ export function ActionSheet({
               かまど（{MAJOR_META[ownedFireplaces[0]].nameJa}）を返却して無料アップグレード
             </span>
             <input
+              id="upgrade-from-fp"
+              name="upgradeFromFp"
               type="checkbox"
               checked={upgradeFromFp !== null}
               onChange={(e) => setUpgradeFromFp(e.target.checked ? ownedFireplaces[0] : null)}
@@ -391,6 +406,9 @@ export function ActionSheet({
           <div className="field-row" style={{ marginTop: 6 }}>
             <span className="xsmall">パン焼き桶 (#15) 1資材割引</span>
             <select
+              id="major-discount-res"
+              name="majorDiscountRes"
+              aria-label="パン焼き桶割引資材"
               value={majorDiscountRes ?? ""}
               onChange={(e) => setMajorDiscountRes((e.target.value || null) as Resource | null)}
               style={{ flex: 1, padding: 6, borderRadius: 8, border: "1px solid var(--border)" }}
@@ -432,6 +450,9 @@ export function ActionSheet({
           <div className="field-row" style={{ marginTop: 6, justifyContent: "space-between" }}>
             <span className="xsmall">即時パン焼き（小麦 {me.supply.grain}）</span>
             <input
+              id="immediate-bake"
+              name="immediateBake"
+              aria-label="即時パン焼き数"
               type="number"
               className="compact"
               min={0}
@@ -538,6 +559,9 @@ export function ActionSheet({
           <div className="field-row">
             <span className="xsmall">返却設備</span>
             <select
+              id="minor-return-major"
+              name="minorReturnMajor"
+              aria-label="返却設備"
               value={minorReturnMajor ?? ""}
               onChange={(e) =>
                 setMinorReturnMajor((e.target.value || null) as MajorImprovementId | null)
@@ -594,6 +618,9 @@ export function ActionSheet({
           <div className="field-row" style={{ marginTop: 6 }}>
             <span className="xsmall">パン焼き桶 (#15) 割引</span>
             <select
+              id="minor-discount-res"
+              name="minorDiscountRes"
+              aria-label="パン焼き桶割引資材"
               value={minorDiscountRes ?? ""}
               onChange={(e) => setMinorDiscountRes((e.target.value || null) as Resource | null)}
               style={{ flex: 1, padding: 6, borderRadius: 8, border: "1px solid var(--border)" }}
@@ -672,6 +699,8 @@ export function ActionSheet({
           <label className="toggle-row" style={{ marginBottom: 4 }}>
             <span className="small">ぶらつき学生 (#275): ランダム引き（+食料3）</span>
             <input
+              id="use-perpetual-student"
+              name="usePerpetualStudent"
               type="checkbox"
               checked={usePerpetualStudent}
               onChange={(e) => setUsePerpetualStudent(e.target.checked)}
@@ -1031,6 +1060,8 @@ export function ActionSheet({
               <label className="toggle-row">
                 <span className="small">畑好き (#266): 小麦1→野菜1に交換（OFFなら+小麦1）</span>
                 <input
+                  id="serf-trade-to-veg"
+                  name="serfTradeToVeg"
                   type="checkbox"
                   checked={serfTradeToVeg}
                   onChange={(e) => setSerfTradeToVeg(e.target.checked)}
@@ -1101,6 +1132,8 @@ export function ActionSheet({
                 <label className="toggle-row">
                   <span className="small">続けて小さい進歩を1枚出す</span>
                   <input
+                    id="fam-with-minor-startp"
+                    name="famWithMinorStartP"
                     type="checkbox"
                     checked={famWithMinor}
                     onChange={(e) => setFamWithMinor(e.target.checked)}
@@ -1124,6 +1157,8 @@ export function ActionSheet({
             <label className="toggle-row">
               <span className="small">続けて小さい進歩を1枚出す（任意）</span>
               <input
+                id="fam-with-minor-growth"
+                name="famWithMinorGrowth"
                 type="checkbox"
                 checked={famWithMinor}
                 onChange={(e) => setFamWithMinor(e.target.checked)}

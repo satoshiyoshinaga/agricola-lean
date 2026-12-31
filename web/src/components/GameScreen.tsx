@@ -5,6 +5,7 @@ import {
   HOUSE_JA,
   MAJOR_META,
   getSpaceMeta,
+  shortSeatLabel,
   spaceKey,
   scoreBoar,
   scoreCattle,
@@ -204,10 +205,11 @@ export function GameScreen({
                   className={`seat-chip ${idx === room.seat ? "current" : ""} ${
                     isAct ? "active-turn" : ""
                   } ${room.demoMode ? "clickable" : ""}`}
+                  title={`${idx + 1}:${room.seatNames[idx]}`}
                   onClick={() => room.demoMode && onSwitchSeat(idx)}
                 >
                   <div className="seat-chip-name">
-                    {idx + 1}:{room.seatNames[idx]}
+                    {idx + 1}:{shortSeatLabel(room.seatNames[idx])}
                   </div>
                   <div className={`seat-chip-time ${clk.low ? "low" : ""}`}>{clk.text}</div>
                   <div className="seat-chip-status">

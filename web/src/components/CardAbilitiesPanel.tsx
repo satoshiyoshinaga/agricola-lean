@@ -369,6 +369,9 @@ export function CardAbilitiesPanel({
                 </div>
                 <div className="field-row">
                   <select
+                    id="dock-from-res"
+                    name="dockFromRes"
+                    aria-label="交換元の資材"
                     value={dockFrom}
                     onChange={(e) => setDockFrom(e.target.value as Resource)}
                     style={{ flex: 1, padding: 8, borderRadius: 8, border: "1px solid var(--border)" }}
@@ -381,6 +384,9 @@ export function CardAbilitiesPanel({
                   </select>
                   <span>→</span>
                   <select
+                    id="dock-to-res"
+                    name="dockToRes"
+                    aria-label="交換先の資材"
                     value={dockTo}
                     onChange={(e) => setDockTo(e.target.value as Resource)}
                     style={{ flex: 1, padding: 8, borderRadius: 8, border: "1px solid var(--border)" }}
@@ -423,6 +429,9 @@ export function CardAbilitiesPanel({
                     <strong>骨細工 (#273)</strong> 木材を積む（枠 {boarSlots} / 木 {me.supply.wood}）
                   </span>
                   <input
+                    id="basin-wood-count"
+                    name="basinWoodCount"
+                    aria-label="骨細工に積む木材数"
                     type="number"
                     className="compact"
                     min={1}
@@ -462,6 +471,9 @@ export function CardAbilitiesPanel({
                     <strong>毛皮 (#339)</strong> 食料を積む（枠 {peltsAvail} / 部屋残 {peltsRoomCap}）
                   </span>
                   <input
+                    id="pelts-food-count"
+                    name="peltsFoodCount"
+                    aria-label="毛皮に積む食料数"
                     type="number"
                     className="compact"
                     min={1}

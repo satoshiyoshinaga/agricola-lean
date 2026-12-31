@@ -431,6 +431,11 @@ export function spaceKey(id: ActionSpaceId): string {
   return `card:${id.cardSpace.cardId}:${id.cardSpace.owner}`;
 }
 
+export function shortSeatLabel(name: string): string {
+  const m = name.match(/^プレイヤー(\d+)$/);
+  return m ? `P${m[1]}` : name;
+}
+
 export const HARVEST_ROUNDS = new Set([4, 7, 9, 11, 13, 14]);
 
 export const RESOURCE_JA: Record<Resource, string> = {
@@ -596,7 +601,7 @@ export const SPACE_META: Record<StandardSpaceId, SpaceMeta> = {
   clay3: { nameJa: "煉3 (5人)", desc: "累積中のレンガを獲得", group: "fiveP", accumLabel: "煉" },
   reedStoneWood: { nameJa: "葦石木 (5人)", desc: "累積葦＋石1＋木1", group: "fiveP", accumLabel: "葦" },
   build1RoomOrTravelingPlayers: { nameJa: "部屋1 or 小劇場", desc: "増築1 or 累積食料", group: "fiveP", accumLabel: "飯" },
-  occupationOrFamilyFromR5: { nameJa: "職業 or 家族(R5〜)", desc: "職業(1-2枚目飯1/3+飯2) or 増員", group: "fiveP" },
+  occupationOrFamilyFromR5: { nameJa: "職業 or 家族(R5〜)", desc: "職業(飯1/2) or 家族+1", group: "fiveP" },
   animalMarket5p: { nameJa: "家畜市場 (5人)", desc: "羊1+飯1 / 猪1 / 飯1→牛1", group: "fiveP" },
   roundSheep: { nameJa: "羊市場", desc: "累積中の羊を獲得", group: "round", accumLabel: "羊" },
   roundFences: { nameJa: "柵建設", desc: "木1/本で牧場を作成", group: "round" },

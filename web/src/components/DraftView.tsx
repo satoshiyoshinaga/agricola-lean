@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CardCatalogEntry, RoomPayload } from "../types/agricola";
+import { shortSeatLabel, type CardCatalogEntry, type RoomPayload } from "../types/agricola";
 import { CardItem } from "./CardItem";
 
 interface DraftViewProps {
@@ -68,10 +68,11 @@ export function DraftView({
                   className={`seat-chip ${idx === room.seat ? "current" : ""} ${
                     ppv.draftPicked ? "picked" : ""
                   } ${room.demoMode ? "clickable" : ""}`}
+                  title={`${idx + 1}:${room.seatNames[idx]}`}
                   onClick={() => room.demoMode && onSwitchSeat(idx)}
                 >
                   <div className="seat-chip-name">
-                    {idx + 1}:{room.seatNames[idx]}
+                    {idx + 1}:{shortSeatLabel(room.seatNames[idx])}
                   </div>
                   <div className={`seat-chip-time ${clk.low ? "low" : ""}`}>{clk.text}</div>
                   <div className="seat-chip-status">{ppv.draftPicked ? "済" : "選択中"}</div>

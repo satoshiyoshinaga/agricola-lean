@@ -323,6 +323,9 @@ export function ChoiceSheet({ prompt, me, cardsById, submitting, onResolve }: Ch
                   {MAJOR_META[m].nameJa} (1麦→飯{MAJOR_META[m].bakeFood})
                 </span>
                 <input
+                  id={`choice-bake-major-${m}`}
+                  name={`choiceBakeMajor_${m}`}
+                  aria-label={`${MAJOR_META[m].nameJa}のパン焼き数`}
                   type="number"
                   className="compact"
                   min={0}
@@ -340,6 +343,9 @@ export function ChoiceSheet({ prompt, me, cardsById, submitting, onResolve }: Ch
                   {c.nameJa} (#{c.id}) (1麦→飯{c.bakeSpec?.[1]})
                 </span>
                 <input
+                  id={`choice-bake-card-${c.id}`}
+                  name={`choiceBakeCard_${c.id}`}
+                  aria-label={`${c.nameJa}のパン焼き数`}
                   type="number"
                   className="compact"
                   min={0}

@@ -424,6 +424,9 @@ export function HarvestModal({
                         <div className="field-row" key={m} style={{ justifyContent: "space-between" }}>
                           <span className="small">{MAJOR_META[m].nameJa}</span>
                           <input
+                            id={`harvest-bake-major-${m}`}
+                            name={`harvestBakeMajor_${m}`}
+                            aria-label={`${MAJOR_META[m].nameJa}のパン焼き数`}
                             type="number"
                             className="compact"
                             min={0}
@@ -439,6 +442,9 @@ export function HarvestModal({
                         <div className="field-row" key={c.id} style={{ justifyContent: "space-between" }}>
                           <span className="small">{c.nameJa} (#{c.id})</span>
                           <input
+                            id={`harvest-bake-card-${c.id}`}
+                            name={`harvestBakeCard_${c.id}`}
+                            aria-label={`${c.nameJa}のパン焼き数`}
                             type="number"
                             className="compact"
                             min={0}

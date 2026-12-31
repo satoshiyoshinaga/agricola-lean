@@ -281,7 +281,7 @@ input[type="number"].compact {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 4px 3px;
+  padding: 4px 2px;
   text-align: center;
   min-width: 0;
   cursor: default;
@@ -301,7 +301,8 @@ input[type="number"].compact {
 }
 
 .seat-chip-name {
-  font-size: 0.66rem;
+  font-size: 0.65rem;
+  letter-spacing: -0.02em;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -480,10 +481,12 @@ input[type="number"].compact {
 
 .space-desc {
   font-size: 0.72rem;
+  line-height: 1.3;
   color: var(--ink-muted);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Cards */
@@ -570,6 +573,8 @@ input[type="number"].compact {
 .farm-grid {
   display: grid;
   gap: 2px;
+  align-items: stretch;
+  justify-items: stretch;
 }
 
 .fence-edge {
@@ -577,6 +582,10 @@ input[type="number"].compact {
   padding: 0;
   border-radius: 999px;
   background: transparent;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 .fence-edge.editable {
   background: rgba(141, 90, 52, 0.22);
@@ -605,6 +614,8 @@ input[type="number"].compact {
   position: relative;
   height: 100%;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .farm-cell.empty {
   border-style: dashed;

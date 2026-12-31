@@ -104,7 +104,7 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
         <h2 className="panel-title">参加プレイヤー（開始時に席順をランダム決定）</h2>
         {names.map((name, i) => (
           <div className="field-row" key={i}>
-            <span className="field-label">参加者{i + 1}</span>
+            <label className="field-label" htmlFor={`player-name-${i}`}>参加者{i + 1}</label>
             <input
               id={`player-name-${i}`}
               name={`playerName${i}`}
@@ -144,6 +144,8 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
               <label>
                 分{" "}
                 <input
+                  id={`clock-min-${idx}`}
+                  name={`clockMin${idx}`}
                   className="compact"
                   type="number"
                   min={0}
@@ -159,6 +161,8 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
               <label>
                 +秒{" "}
                 <input
+                  id={`clock-sec-${idx}`}
+                  name={`clockSec${idx}`}
                   className="compact"
                   type="number"
                   min={0}
@@ -176,8 +180,10 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
 
         {preset === "async" && (
           <div className="field-row">
-            <span className="field-label">1手期限</span>
+            <label className="field-label" htmlFor="async-turn-hours">1手期限</label>
             <input
+              id="async-turn-hours"
+              name="asyncTurnHours"
               type="number"
               min={1}
               max={168}
@@ -192,8 +198,10 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
       <section className="panel">
         <h2 className="panel-title">オプション</h2>
         <div className="field-row">
-          <span className="field-label">シード</span>
+          <label className="field-label" htmlFor="game-seed">シード</label>
           <input
+            id="game-seed"
+            name="gameSeed"
             type="number"
             min={1}
             placeholder="空欄ならランダム"
@@ -204,6 +212,8 @@ export function LobbyScreen({ cardCount, hasLocalText, creating, onCreate }: Lob
         <label className="toggle-row" style={{ marginTop: 10 }}>
           <span>ローカル試遊モード（1台で5席切替可能）</span>
           <input
+            id="demo-mode"
+            name="demoMode"
             type="checkbox"
             checked={demoMode}
             onChange={(e) => setDemoMode(e.target.checked)}
