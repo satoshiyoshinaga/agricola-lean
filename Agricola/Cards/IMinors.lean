@@ -2,7 +2,7 @@ import Agricola.Card
 
 namespace Agricola
 
-/-- Iデッキ 小さい進歩（順次追加、Batch 1: 63–83 + 337）の構造仕様定義 -/
+/-- Iデッキ 小さい進歩 全43枚（No.63–104, 337）の構造仕様定義 -/
 def iMinorCards : List CardSpec := [
   { id := 63, deck := .I, kind := .minorImprovement
     nameJa := "突き鋤", nameEn := "Moldboard Plow"
@@ -99,6 +99,93 @@ def iMinorCards : List CardSpec := [
   { id := 83, deck := .I, kind := .minorImprovement
     nameJa := "林道", nameEn := "Wooden Path"
     cost := .supply { wood := 1 } },
+  { id := 84, deck := .I, kind := .minorImprovement
+    nameJa := "鶏小屋", nameEn := "Chicken Coop"
+    cost := .both (.either (.supply { wood := 2 }) (.supply { clay := 2 })) (.supply { reed := 1 })
+    basePoints := 1 },
+  { id := 85, deck := .I, kind := .minorImprovement
+    nameJa := "調理コーナー", nameEn := "Cooking Corner"
+    cost := .returnCookingHearth
+    basePoints := 3
+    hasBreadIcon := true
+    hasPanIcon := true
+    bakeSpec := some (none, 3)
+    cookRates := [(.vegetable, 4), (.sheep, 2), (.boar, 3), (.cattle, 4)] },
+  { id := 86, deck := .I, kind := .minorImprovement
+    nameJa := "乾燥小屋", nameEn := "Corn Storehouse"
+    cost := .both (.either (.supply { wood := 2 }) (.supply { clay := 2 })) (.supply { reed := 2 })
+    basePoints := 1 },
+  { id := 87, deck := .I, kind := .minorImprovement
+    nameJa := "かめ", nameEn := "Flagon"
+    cost := .supply { clay := 1 } },
+  { id := 88, deck := .I, kind := .minorImprovement
+    nameJa := "投げ縄", nameEn := "Lasso"
+    cost := .supply { reed := 1 } },
+  { id := 89, deck := .I, kind := .minorImprovement
+    nameJa := "レンガ道", nameEn := "Clay Path"
+    cost := .supply { clay := 3 }
+    basePoints := 1 },
+  { id := 90, deck := .I, kind := .minorImprovement
+    nameJa := "プランター", nameEn := "Planter Box"
+    prereq := .occupationsAtLeast 2
+    cost := .free },
+  { id := 91, deck := .I, kind := .minorImprovement
+    nameJa := "はしご", nameEn := "Ladder"
+    cost := .supply { wood := 2 } },
+  { id := 92, deck := .I, kind := .minorImprovement
+    nameJa := "堆肥", nameEn := "Manure"
+    prereq := .totalLivestockAtLeast 2
+    cost := .free },
+  { id := 93, deck := .I, kind := .minorImprovement
+    nameJa := "酪農場", nameEn := "Milking Shed"
+    cost := .supply { stone := 3, clay := 2 }
+    basePoints := 2 },
+  { id := 94, deck := .I, kind := .minorImprovement
+    nameJa := "舗装道路", nameEn := "Paved Road"
+    cost := .supply { stone := 5 }
+    basePoints := 2 },
+  { id := 95, deck := .I, kind := .minorImprovement
+    nameJa := "梁", nameEn := "Fish Trap"
+    cost := .supply { wood := 1 } },
+  { id := 96, deck := .I, kind := .minorImprovement
+    nameJa := "葦の交換", nameEn := "Reed Exchange"
+    cost := .either (.supply { wood := 2 }) (.supply { clay := 2 })
+    passLeft := true },
+  { id := 97, deck := .I, kind := .minorImprovement
+    nameJa := "畜殺場", nameEn := "Slaughterhouse"
+    cost := .supply { clay := 2, stone := 2 }
+    basePoints := 2 },
+  { id := 98, deck := .I, kind := .minorImprovement
+    nameJa := "火酒製造所", nameEn := "Schnaps Distillery"
+    cost := .supply { stone := 2, vegetable := 1 }
+    basePoints := 2 },
+  { id := 99, deck := .I, kind := .minorImprovement
+    nameJa := "わら小屋", nameEn := "Straw-thatched Roof"
+    prereq := .grainFieldsAtLeast 3
+    cost := .free
+    basePoints := 1 },
+  { id := 100, deck := .I, kind := .minorImprovement
+    nameJa := "酒場", nameEn := "Tavern"
+    cost := .supply { wood := 2, stone := 2 }
+    basePoints := 2
+    createsActionSpace := true },
+  { id := 101, deck := .I, kind := .minorImprovement
+    nameJa := "家畜の餌", nameEn := "Animal Feed"
+    prereq := .plantedFieldsAtLeast 4
+    cost := .free },
+  { id := 102, deck := .I, kind := .minorImprovement
+    nameJa := "動物園", nameEn := "Wildlife Reserve"
+    prereq := .occupationsAtLeast 2
+    cost := .supply { wood := 2 }
+    basePoints := 1 },
+  { id := 103, deck := .I, kind := .minorImprovement
+    nameJa := "水車", nameEn := "Water Mill"
+    cost := .supply { wood := 1, clay := 2, reed := 1, stone := 2 }
+    basePoints := 2 },
+  { id := 104, deck := .I, kind := .minorImprovement
+    nameJa := "週末市場", nameEn := "Weekly Market"
+    cost := .supply { grain := 3 }
+    passLeft := true },
   { id := 337, deck := .I, kind := .minorImprovement
     nameJa := "レンガ置き場", nameEn := "Clay Deposit"
     prereq := .occupationsAtLeast 3

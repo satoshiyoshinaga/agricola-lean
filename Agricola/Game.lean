@@ -44,7 +44,8 @@ private def payRoomCost (p : PlayerState) (clayForReed : Nat := 0) (useClaySuppo
       let st0 := if p.hasCard 218 then 3 else 5
       let st1 := if p.hasCard 211 && st0 > 0 then st0 - 1 else st0
       ({ stone := st1 }, 2)
-  let baseReed := if p.hasCard 157 && rawReed > 0 then rawReed - 1 else rawReed
+  let reedDisc := (if p.hasCard 157 then 1 else 0) + (if p.hasCard 91 then 1 else 0)
+  let baseReed := if p.hasCard 99 then 0 else if rawReed > reedDisc then rawReed - reedDisc else 0
   let claySub :=
     if p.hasCard 36 then
       if clayForReed > 0 then Nat.min clayForReed baseReed
@@ -63,7 +64,7 @@ private def payRoomCost (p : PlayerState) (clayForReed : Nat := 0) (useClaySuppo
   | .error e =>
     -- レンガの柱 (No.37) 所持時、通常コスト不足なら自動で代替コストを試す
     if p.farm.houseType == .clay && !useClaySupports && p.hasCard 37 then
-      let csReed := if p.hasCard 157 then 0 else 1
+      let csReed := if p.hasCard 99 || reedDisc ≥ 1 then 0 else 1
       let sub := if p.hasCard 36 && csReed > 0 then
         if clayForReed > 0 then Nat.min clayForReed csReed
         else if p.supply.reed < csReed then csReed else 0
@@ -373,11 +374,12 @@ private def bakeMixed (p : PlayerState) (majBakes : List (MajorImprovementId × 
   let refs := majBakes.map (fun (m, n) => (.major m, n)) ++ cardBakes.map (fun (c, n) => (.card c, n))
   bakeEquipmentRaw p refs
 
-/-- 通常畑への種まき処理（空の畑に小麦→3個 / 野菜→2個を配置） -/
-private def sowFields (p : PlayerState) (sows : List (Coord × CropKind)) :
+/-- 通常畑への種まき処理（空の畑に小麦→3個 / 野菜→2個、じゃがいも掘り No.32、プランター No.90 対応） -/
+private def sowFields (p : PlayerState) (sows : List (Coord × CropKind)) (grainQtyOverride : Option Nat := none) :
     Except GameError PlayerState := do
   sows.foldlM (fun acc (coord, crop) => do
     let cell := acc.farm.getCell coord
+    let planterBonus := acc.hasCard 90 && acc.farm.isAdjacentToTile coord (· == .room)
     match cell.tile with
     | .field none =>
       match crop with
@@ -385,14 +387,16 @@ private def sowFields (p : PlayerState) (sows : List (Coord × CropKind)) :
         if acc.supply.grain < 1 then
           throw (.insufficientResources "need 1 grain to sow")
         let sup := { acc.supply with grain := acc.supply.grain - 1 }
-        let farm := acc.farm.setCell coord { cell with tile := .field (some (.grain, 3)) }
+        let base := grainQtyOverride.getD 3
+        let qty := base + (if planterBonus then 2 else 0)
+        let farm := acc.farm.setCell coord { cell with tile := .field (some (.grain, qty)) }
         pure { acc with supply := sup, farm := farm }
       | .vegetable =>
         if acc.supply.vegetable < 1 then
           throw (.insufficientResources "need 1 vegetable to sow")
         let sup := { acc.supply with vegetable := acc.supply.vegetable - 1 }
         -- じゃがいも掘り (No.32): 野菜を新しく植えた畑にもう1つ追加
-        let qty := if acc.hasCard 32 then 3 else 2
+        let qty := 2 + (if acc.hasCard 32 then 1 else 0) + (if planterBonus then 1 else 0)
         let farm := acc.farm.setCell coord { cell with tile := .field (some (.vegetable, qty)) }
         pure { acc with supply := sup, farm := farm }
     | _ =>
@@ -560,7 +564,8 @@ private def maybeTriggerPastor (players : Array PlayerState) : Array PlayerState
 private def renovateHouse (round : Nat) (p : PlayerState) (clayForReed : Nat := 0)
     (skipToStone : Bool := false) : Except GameError PlayerState := do
   let rooms := p.farm.roomCount
-  let baseReed := if p.hasCard 157 then 0 else 1
+  let reedDisc := (if p.hasCard 157 then 1 else 0) + (if p.hasCard 91 then 1 else 0)
+  let baseReed := if p.hasCard 99 || reedDisc ≥ 1 then 0 else 1
   let effClaySub :=
     if p.hasCard 36 && baseReed > 0 then
       if clayForReed > 0 then Nat.min clayForReed baseReed
@@ -976,7 +981,36 @@ private def applyBakeGlobalEffects (players : Array PlayerState) (actor : Player
       else none
     (players1, elderPrompts)
 
-/-- 小さい進歩カードをプレイする（左隣渡し・動的アクションスペース生成・即座プロンプト対応） -/
+/-- かめ (No.87): 井戸/村の井戸建設時（または建設済みでかめプレイ時）に所有者へ食料4、他全員へ食料1 -/
+private def applyFlagon (players : Array PlayerState) : Array PlayerState :=
+  match players.find? (·.hasCard 87) with
+  | none => players
+  | some owner =>
+    players.map fun pl =>
+      let gain := if pl.id == owner.id then 4 else 1
+      { pl with supply := pl.supply.add .food gain }
+
+/-- 畜殺場 (No.97): 他家が家畜を食料に変換するたびに所有者へ食料1 -/
+private def applySlaughterhouse (players : Array PlayerState) (actor : PlayerId) (isAnimal : Bool) :
+    Array PlayerState :=
+  if !isAnimal then players
+  else
+    players.map fun pl =>
+      if pl.id != actor && pl.hasCard 97 then
+        { pl with supply := pl.supply.add .food 1 }
+      else pl
+
+/-- 収穫食料供給順を構築（スタートプレイヤー起点、畜殺場 No.97 所有者を最後尾へ） -/
+private def buildFeedingQueue (startPlayer : PlayerId) (players : Array PlayerState) : List PlayerId :=
+  let ordered : List PlayerId :=
+    ([0, 1, 2, 3, 4] : List Nat).filterMap fun off =>
+      let idx := (startPlayer.val + off) % 5
+      if h : idx < 5 then some ⟨idx, h⟩ else none
+  let (last, rest) := ordered.partition fun pid =>
+    match players[pid.val]? with
+    | some pl => pl.hasCard 97
+    | none    => false
+  rest ++ last
 private def playMinorAction (st : GameState) (p : PlayerState) (mp : MinorPlay) :
     Except GameError (PlayerState × Option (PlayerId × CardId) × List MajorImprovementId × List SpaceState × List PendingPrompt) := do
   if !p.handMinors.contains mp.cardId then
@@ -986,7 +1020,9 @@ private def playMinorAction (st : GameState) (p : PlayerState) (mp : MinorPlay) 
   if spec.kind != .minorImprovement then
     throw (.invalidOption s!"card {mp.cardId} is not a minor improvement")
   checkPrereq st p spec.prereq
-  let reedDisc := if isThatcherTarget mp.cardId && p.hasCard 157 then 1 else 0
+  let reedDisc := if isThatcherTarget mp.cardId then
+    (if p.hasCard 157 then 1 else 0) + (if p.hasCard 91 then 1 else 0)
+  else 0
   let stoneDisc := if p.hasCard 211 then 1 else 0
   let effCost := discountCardCost spec.cost reedDisc 0 stoneDisc
   let (pPaid, avail', _) ←
@@ -1061,6 +1097,13 @@ private def playMinorAction (st : GameState) (p : PlayerState) (mp : MinorPlay) 
       let nxt := st.round + 1
       if nxt ≤ 14 then { pBase with scheduledGuests := nxt :: pBase.scheduledGuests }
       else pBase
+    | 84 =>
+      let rs := ([1, 2, 3, 4, 5, 6, 7, 8].map (st.round + ·)).filter (· ≤ 14)
+      { pBase with scheduledFood := pBase.scheduledFood ++ rs.map (fun r => (r, 1)) }
+    | 96 =>
+      { pBase with supply := pBase.supply.add .reed 2 }
+    | 104 =>
+      { pBase with supply := pBase.supply.add .vegetable 2 }
     | _ => pBase
   let newSpaces : List SpaceState :=
     if spec.createsActionSpace then
@@ -1238,7 +1281,9 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
     let bonus := if p.hasCard 188 then 2 else 0
     pure (mkRes { p with supply := p.supply.add .clay (sp.accumulated + bonus) } { sp with accumulated := 0 })
   | .reed1 =>
-    pure (mkRes { p with supply := p.supply.add .reed sp.accumulated } { sp with accumulated := 0 })
+    let p1 := { p with supply := p.supply.add .reed sp.accumulated }
+    let p2 := if p1.hasCard 95 then { p1 with supply := p1.supply.add .food 1 } else p1
+    pure (mkRes p2 { sp with accumulated := 0 })
   | .fishing =>
     let baseFood := sp.accumulated
     let p1 := { p with supply := p.supply.add .food baseFood }
@@ -1248,21 +1293,24 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
     let p3 := if p2.hasCard 30 then
       { p2 with supply := p2.supply.add .food 1 |>.add .reed 1 }
     else p2
-    let raftPrompts := if p3.hasCard 22 then
+    let p4 := if p3.hasCard 95 then
+      { p3 with supply := p3.supply.add .food 1 }
+    else p3
+    let raftPrompts := if p4.hasCard 22 then
       [{ id := "raft-22"
-         player := p3.id
+         player := p4.id
          sourceCard := 22
          description := "いかだ (No.22): 食料1 または 葦1 を選ぶ"
          options := [.chooseResource .food, .chooseResource .reed] }]
     else []
-    let fishPrompts := if p3.hasCard 161 && baseFood ≥ 1 then
+    let fishPrompts := if p4.hasCard 161 && baseFood ≥ 1 then
       [{ id := "fisherman-161"
-         player := p3.id
+         player := p4.id
          sourceCard := 161
          description := "漁師 (No.161): 累積食料を2倍にする（釣具所有者へ各1支払い）"
          options := [.pass, .fishermanDouble baseFood] }]
     else []
-    pure { mkRes p3 { sp with accumulated := 0 } with prompts := fishPrompts ++ raftPrompts }
+    pure { mkRes p4 { sp with accumulated := 0 } with prompts := fishPrompts ++ raftPrompts }
   | .roundStone1 | .roundStone2 =>
     let p1 := { p with supply := p.supply.add .stone sp.accumulated }
     let p2 := if p1.hasCard 56 then { p1 with supply := p1.supply.add .stone 1 } else p1
@@ -1280,6 +1328,7 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
   | .reedStoneWood =>
     let s := p.supply.add .reed sp.accumulated |>.add .stone 1 |>.add .wood (if p.hasCard 176 then 2 else 1)
     let s := if p.hasCard 152 then s.add .food 1 else s
+    let s := if p.hasCard 95 then s.add .food 1 else s
     let p1 := { p with supply := s }
     let prompts :=
       if p1.hasCard 210 && p1.supply.food ≥ 1 then
@@ -1633,6 +1682,17 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
       else []
     let gifts : List (PlayerId × Resource × Nat) := if p.id == owner then [] else [(owner, .food, 2)]
     pure { mkRes p2 { sp with accumulated := 0 } with prompts := basketPr ++ mushPr, otherGifts := gifts }
+  | .cardSpace 100 owner =>
+    if p.id == owner then
+      pure { mkRes p with prompts := [{
+        id := "tavern-100-owner"
+        player := owner
+        sourceCard := 100
+        description := "酒場 (No.100): 食料3 または ボーナス2点 を選ぶ"
+        options := [.takeFoodOrPoints false, .takeFoodOrPoints true]
+      }] }
+    else
+      pure (mkRes { p with supply := p.supply.add .food 3 })
   | .cardSpace 337 owner =>
     if p.id == owner then
       pure { mkRes p with prompts := [{
@@ -1651,8 +1711,8 @@ private def applySpaceEffect (st : GameState) (sp : SpaceState) (p : PlayerState
   | .cardSpace cid _ =>
     throw (.unimplementedSpace (.cardSpace cid p.id))
 
-/-- プレイヤーの畑（通常畑＋カード上仮想畑）を収穫する -/
-private def harvestFields (p : PlayerState) : PlayerState :=
+/-- プレイヤーの畑（通常畑＋カード上仮想畑）を収穫する（`cropOnly=true` で雑木林 No.78 の木材を除外） -/
+private def harvestFields (p : PlayerState) (cropOnly : Bool := false) : PlayerState :=
   let (cells', supply1) := p.farm.cells.foldl
     (fun (accCells, accSup) cell =>
       match cell.tile with
@@ -1671,28 +1731,30 @@ private def harvestFields (p : PlayerState) : PlayerState :=
     (fun (accCs, accSup) cs =>
       let (vfs', sup', harvestedLettuce) := cs.virtualFields.foldl
         (fun (accVf, s, gotLet) vf =>
-          if vf.remaining > 0 then
+          if vf.remaining > 0 && (!cropOnly || vf.seed != .wood) then
             let gl := gotLet || (cs.cardId == 47 && vf.seed == .vegetable)
             (accVf ++ [{ vf with remaining := vf.remaining - 1 }], s.add vf.seed 1, gl)
           else
             (accVf ++ [vf], s, gotLet))
         ([], accSup, false)
       let counters' :=
-        if cs.cardId == 47 then
+        if cs.cardId == 47 && !cropOnly then
           let filtered := cs.counters.filter (fun (k, _) => k != "lettuceReady")
           if harvestedLettuce then ("lettuceReady", 1) :: filtered else filtered
         else cs.counters
       (accCs ++ [{ cs with virtualFields := vfs', counters := counters' }], sup'))
     ([], supply1)
   let supply3 :=
-    let s1 := if p.hasCard 51 then
-      if p.livestock.sheep ≥ 5 then supply2.add .food 2
-      else if p.livestock.sheep ≥ 3 then supply2.add .food 1
+    if cropOnly then supply2
+    else
+      let s1 := if p.hasCard 51 then
+        if p.livestock.sheep ≥ 5 then supply2.add .food 2
+        else if p.livestock.sheep ≥ 3 then supply2.add .food 1
+        else supply2
       else supply2
-    else supply2
-    if p.hasCard 53 then
-      s1.add .food (p.livestock.sheep / 3 + p.livestock.cattle / 2)
-    else s1
+      if p.hasCard 53 then
+        s1.add .food (p.livestock.sheep / 3 + p.livestock.cattle / 2)
+      else s1
   { p with farm := { p.farm with cells := cells' }, supply := supply3, cardStates := cardStates' }
 
 /-- 家畜繁殖（各種類2頭以上かつカード補正込みで収容可能な空き枠がある場合に+1頭、羊飼い No.203 で羊4頭以上なら+2頭） -/
@@ -1834,27 +1896,67 @@ private def startNextRoundOrEnd (st : GameState) (players : Array PlayerState)
         else
           { baseSt with phase := .gameOver, spaces := clearedSpaces }
 
-/-- ラウンド終了・帰宅・収穫フェーズ開始（または即次ラウンド遷移） -/
+/-- ラウンド終了・帰宅・収穫フェーズ開始（酪農場 No.93・畜殺場 No.97・堆肥 No.92 対応） -/
 private def finishWorkPhase (st : GameState) : GameState :=
   let clearedSpaces := st.spaces.map (fun sp => { sp with occupants := [] })
   if isHarvestRoundNat st.round then
+    let totalSheep := st.players.foldl (fun acc pl => acc + pl.livestock.sheep) 0
+    let totalCattle := st.players.foldl (fun acc pl => acc + pl.livestock.cattle) 0
+    let milkFood := totalSheep / 5 + totalCattle / 3
     let playersAfterFields := st.players.map (fun p =>
-      { harvestFields p with usedWorkshops := [], usedHarvestCards := [], crockPendingItem := false })
+      let ph := harvestFields p
+      let ph := if ph.hasCard 93 && milkFood > 0 then
+        { ph with supply := ph.supply.add .food milkFood }
+      else ph
+      { ph with usedWorkshops := [], usedHarvestCards := [], crockPendingItem := false })
+    let fq := buildFeedingQueue st.startPlayer playersAfterFields
+    let firstFeeder := fq.headD st.startPlayer
     { st with
-      phase := .harvestFeeding st.startPlayer
+      phase := .harvestFeeding firstFeeder
+      feedingQueue := fq.drop 1
       players := playersAfterFields
       spaces := clearedSpaces
       choiceQueue := []
-      resumeTurnAfterPlayer := none }
+      resumeTurnAfterPlayer := none
+      pendingRoundEnd := false }
   else
-    startNextRoundOrEnd st st.players clearedSpaces
+    let manurePrompts : List PendingPrompt := st.players.toList.filterMap fun pl =>
+      if pl.hasCard 92 && countPlantedFields pl none > 0 then
+        some {
+          id := s!"manure-92-r{st.round}-p{pl.id.val}"
+          player := pl.id
+          sourceCard := 92
+          description := "堆肥 (No.92): 全畑から1つずつ収穫する（またはパス）"
+          options := [.pass, .confirm]
+        }
+      else none
+    match manurePrompts with
+    | first :: rest =>
+      { st with
+        phase := .awaitingChoice first
+        spaces := clearedSpaces
+        choiceQueue := rest
+        resumeTurnAfterPlayer := none
+        resumePhase := none
+        pendingRoundEnd := true }
+    | [] =>
+      startNextRoundOrEnd st st.players clearedSpaces
 
 /-- アクションおよび割り込み解決完了後に次の手番へ進める -/
 private def resumeAfterTurn (st : GameState) (lastPlayer : PlayerId) : GameState :=
   let st' := { st with choiceQueue := [], resumeTurnAfterPlayer := none }
-  match findNextWorker st'.players lastPlayer with
-  | some nextP => { st' with phase := .work nextP }
-  | none       => finishWorkPhase st'
+  match st'.players[lastPlayer.val]? with
+  | some lp =>
+    if lp.lassoState ≥ 2 && lp.availableWorkers > 0 then
+      { st' with phase := .work lastPlayer }
+    else
+      match findNextWorker st'.players lastPlayer with
+      | some nextP => { st' with phase := .work nextP }
+      | none       => finishWorkPhase st'
+  | none =>
+    match findNextWorker st'.players lastPlayer with
+    | some nextP => { st' with phase := .work nextP }
+    | none       => finishWorkPhase st'
 
 /-- 鍋アイコン設備での食料変換に対する スパイス (No.25) / 三つ足やかん (No.19) ボーナスを適用 -/
 private def applyPanBonuses (p : PlayerState) (isVegetable : Bool) (count : Nat) : PlayerState :=
@@ -2080,13 +2182,20 @@ private def applyCardAbility (round : Nat) (p : PlayerState) (cardId : CardId) (
       throw (.invalidFarmTarget "new room must be orthogonally adjacent to an existing room")
     let p1 := { p with farm := p.farm.setCell c { tile := .room, hasStable := false } }
     pure (p1.markCardUsedOnce 191)
+  | 88, .activateLasso =>
+    if p.lassoState != 0 then
+      throw (.invalidOption "Lasso (No.88) is already active")
+    if p.availableWorkers < 2 then
+      throw (.invalidOption "Lasso (No.88) requires at least 2 available workers")
+    pure { p with lassoState := 1 }
   | _, _ =>
     throw (.invalidOption s!"unsupported card ability for card {cardId}")
 
 /-- 収穫食料供給フェーズ各1回発動できるカード能力の適用 -/
 private def applyHarvestCard (players : Array PlayerState) (p : PlayerState) (cardId : CardId)
     (arg : HarvestCardArg) : Except GameError (Array PlayerState × List PendingPrompt) := do
-  if !p.hasCard cardId then
+  -- 水車 (No.103) は他家所有者でも使用可能
+  if cardId != 103 && !p.hasCard cardId then
     throw (.insufficientResources s!"player does not have card {cardId} in play")
   if p.usedHarvestCards.contains cardId then
     throw (.invalidOption s!"card {cardId} already used in this harvest")
@@ -2117,6 +2226,33 @@ private def applyHarvestCard (players : Array PlayerState) (p : PlayerState) (ca
       supply := { p.supply with grain := p.supply.grain - n, food := p.supply.food + n * 2 }
       usedHarvestCards := 75 :: p.usedHarvestCards }
     pure (players.set! p.id.val p2, [])
+  | 86, .cornStorehouse coords =>
+    if coords.isEmpty then
+      throw (.invalidOption "Corn Storehouse (No.86) requires at least 1 field coord")
+    let sows := coords.map (fun c => (c, CropKind.grain))
+    let p1 ← sowFields p sows (some 2)
+    let p2 := { p1 with usedHarvestCards := 86 :: p1.usedHarvestCards }
+    pure (players.set! p.id.val p2, [])
+  | 98, .none =>
+    if p.supply.vegetable < 1 then
+      throw (.insufficientResources "need 1 vegetable for Schnaps Distillery (No.98)")
+    let p2 := { p with
+      supply := { p.supply with vegetable := p.supply.vegetable - 1, food := p.supply.food + 4 }
+      usedHarvestCards := 98 :: p.usedHarvestCards }
+    pure (players.set! p.id.val p2, [])
+  | 103, .none =>
+    let some owner := players.find? (·.hasCard 103)
+      | throw (.insufficientResources "no player owns Water Mill (No.103)")
+    if p.supply.grain < 1 then
+      throw (.insufficientResources "need 1 grain for Water Mill (No.103)")
+    let isOwner := owner.id == p.id
+    let gain := if isOwner then 3 else 2
+    let p2 := { p with
+      supply := { p.supply with grain := p.supply.grain - 1, food := p.supply.food + gain }
+      usedHarvestCards := 103 :: p.usedHarvestCards }
+    let pls1 := players.set! p.id.val p2
+    let pls2 := if isOwner then pls1 else pls1.modify owner.id.val (fun ow => { ow with supply := ow.supply.add .food 1 })
+    pure (pls2, [])
   | 150, .bakerBake bakes =>
     if !p.ownsBreadImprovement then
       throw (.invalidOption "Baker (No.150) requires a bread improvement")
@@ -2330,6 +2466,13 @@ private def resolveChoiceAction (st : GameState) (prompt : PendingPrompt) (playe
     | 82, .confirm =>
       let sup1 ← paySupply p.supply { food := 1 } "Wooden Crane (No.82)"
       pure ({ p with supply := sup1.add .stone 1 }, st.availableMajors, st.spaces, [], st.players)
+    | 92, .pass => pure (p, st.availableMajors, st.spaces, [], st.players)
+    | 92, .confirm =>
+      pure (harvestFields p true, st.availableMajors, st.spaces, [], st.players)
+    | 100, .takeFoodOrPoints false =>
+      pure ({ p with supply := p.supply.add .food 3 }, st.availableMajors, st.spaces, [], st.players)
+    | 100, .takeFoodOrPoints true =>
+      pure ({ p with bonusPointsEarned := p.bonusPointsEarned + 2 }, st.availableMajors, st.spaces, [], st.players)
     | 161, .pass => pure (p, st.availableMajors, st.spaces, [], st.players)
     | 161, .fishermanDouble extraFood =>
       let p1 := { p with supply := p.supply.add .food extraFood }
@@ -2378,13 +2521,16 @@ private def resolveChoiceAction (st : GameState) (prompt : PendingPrompt) (playe
       let pls0 := applyPassLeft (st.players.set! player.val p1) passLeft
       let isBread := ((findCardSpec mp.cardId).map (·.hasBreadIcon)).getD false
       let pls1 := applyCharcoalBurner pls0 isBread
-      pure (pls1[player.val]!, av1, sp1, minPr, pls1)
+      let wellAlready := !av1.contains .well || pls1.any (fun pl => pl.majors.contains .well || pl.hasCard 66)
+      let pls2 := if mp.cardId == 66 || (mp.cardId == 87 && wellAlready) then applyFlagon pls1 else pls1
+      pure (pls2[player.val]!, av1, sp1, minPr, pls2)
     | 179, .buyMajorChoice mj =>
       let sup1 ← paySupply p.supply { food := 1 } "Merchant (No.179)"
       let pFee := { p with supply := sup1 }
       let (p1, av1, bg) ← buyMajorAction st.round st.availableMajors pFee mj
       let pls0 := applyCharcoalBurner (st.players.set! player.val p1) (majorHasBreadIcon mj.id)
-      let (pls1, bp) := applyBakeGlobalEffects pls0 player bg
+      let pls0b := if st.availableMajors.contains .well && !av1.contains .well then applyFlagon pls0 else pls0
+      let (pls1, bp) := applyBakeGlobalEffects pls0b player bg
       pure (pls1[player.val]!, av1, st.spaces, bp, pls1)
     | 180, .pass => pure (p, st.availableMajors, st.spaces, [], st.players)
     | 180, .sowVegCoord c =>
@@ -2433,9 +2579,19 @@ private def resolveChoiceAction (st : GameState) (prompt : PendingPrompt) (playe
     | some ph =>
       pure { st1 with phase := ph, choiceQueue := [], resumePhase := none, resumeTurnAfterPlayer := none }
     | none =>
-      match st.resumeTurnAfterPlayer with
-      | some lastP => pure (resumeAfterTurn st1 lastP)
-      | none       => pure { st1 with phase := .work st1.startPlayer, choiceQueue := [], resumePhase := none }
+      if st.pendingRoundEnd then
+        pure (startNextRoundOrEnd { st1 with pendingRoundEnd := false } st1.players st1.spaces)
+      else
+        match st.resumeTurnAfterPlayer with
+        | some lastP => pure (resumeAfterTurn st1 lastP)
+        | none       => pure { st1 with phase := .work st1.startPlayer, choiceQueue := [], resumePhase := none }
+
+/-- `FoodConversion` が家畜を食料に変換するものか判定（畜殺場 No.97 用） -/
+private def isAnimalConversion : FoodConversion → Bool
+  | .cook _ .sheep | .cook _ .boar | .cook _ .cattle => true
+  | .cookCard _ .sheep | .cookCard _ .boar | .cookCard _ .cattle => true
+  | .meatSeller .sheep | .meatSeller .boar | .meatSeller .cattle => true
+  | _ => false
 
 /-- ステートマシン本体：現在の状態とアクションから次の状態（または違反エラー）を返す純粋関数 -/
 def step (st : GameState) (act : Action) : Except GameError GameState :=
@@ -2452,7 +2608,8 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
       let p' ← applyFoodConversion p conv count
-      pure { st with players := st.players.set! player.val p' }
+      let pls' := applySlaughterhouse (st.players.set! player.val p') player (isAnimalConversion conv)
+      pure { st with players := pls' }
     | .releaseAnimal player anim count => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
@@ -2461,6 +2618,8 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
     | .useCardAbility player cid arg => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
+      if cid == 88 && arg == .activateLasso then
+        throw (.invalidOption "Lasso (No.88) can only be activated during work phase")
       let p' ← applyCardAbility st.round p cid arg
       let pls' := maybeTriggerPastor (st.players.set! player.val p')
       pure { st with players := pls' }
@@ -2471,7 +2630,8 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
       let p' ← applyFoodConversion p conv count
-      pure { st with players := st.players.set! player.val p' }
+      let pls' := applySlaughterhouse (st.players.set! player.val p') player (isAnimalConversion conv)
+      pure { st with players := pls' }
     | .releaseAnimal player anim count => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
@@ -2480,6 +2640,8 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
     | .useCardAbility player cid arg => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
+      if cid == 88 && arg == .activateLasso then
+        throw (.invalidOption "Lasso (No.88) can only be activated during work phase")
       let p' ← applyCardAbility st.round p cid arg
       let pls' := maybeTriggerPastor (st.players.set! player.val p')
       pure { st with players := pls' }
@@ -2513,14 +2675,20 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
         | throw (.invalidOption s!"player {player.val} missing")
       let fed := { feedPlayer p with crockPendingItem := false }
       let players' := st.players.set! player.val fed
-      let nextIdx := (expected.val + 1) % 5
-      if nextIdx == st.startPlayer.val then
-        let playersAfterBreed := players'.map breedLivestock
-        pure (startNextRoundOrEnd st playersAfterBreed st.spaces)
-      else if h : nextIdx < 5 then
-        pure { st with players := players', phase := .harvestFeeding ⟨nextIdx, h⟩ }
-      else
-        throw (.invalidOption "invalid next player index")
+      match st.feedingQueue with
+      | nextFeeder :: rest =>
+        pure { st with players := players', phase := .harvestFeeding nextFeeder, feedingQueue := rest }
+      | [] =>
+        let nextIdx := (expected.val + 1) % 5
+        -- 既存テスト互換: feedingQueue が空かつ次がスタートプレイヤーでない場合は従来順で回すか判定
+        -- finishWorkPhase 経由なら必ず全5人分が feedingQueue に格納済みなので空=全員完了
+        if !st.feedingQueue.isEmpty || nextIdx == st.startPlayer.val || (players'.any (·.hasCard 97)) then
+          let playersAfterBreed := players'.map breedLivestock
+          pure (startNextRoundOrEnd { st with feedingQueue := [] } playersAfterBreed st.spaces)
+        else if h : nextIdx < 5 then
+          pure { st with players := players', phase := .harvestFeeding ⟨nextIdx, h⟩ }
+        else
+          throw (.invalidOption "invalid next player index")
     | _ =>
       .error (.invalidOption "action not allowed during harvestFeeding phase")
   | .work expected =>
@@ -2529,7 +2697,8 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
       let p' ← applyFoodConversion p conv count
-      pure { st with players := st.players.set! player.val p' }
+      let pls' := applySlaughterhouse (st.players.set! player.val p') player (isAnimalConversion conv)
+      pure { st with players := pls' }
     | .releaseAnimal player anim count => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
@@ -2538,6 +2707,13 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
     | .useCardAbility player cid arg => do
       let some p := st.players[player.val]?
         | throw (.invalidOption s!"player {player.val} missing")
+      if cid == 88 && arg == .activateLasso then
+        if player != expected then
+          throw (.notYourTurn expected player)
+        let hasAnimalSpace := st.spaces.any fun sp =>
+          (sp.id == .roundSheep || sp.id == .roundBoar || sp.id == .roundCattle) && sp.occupants.isEmpty
+        if !hasAnimalSpace then
+          throw (.invalidOption "Lasso (No.88) requires an unoccupied Sheep/Boar/Cattle space")
       let p' ← applyCardAbility st.round p cid arg
       let pls' := maybeTriggerPastor (st.players.set! player.val p')
       pure { st with players := pls' }
@@ -2565,10 +2741,18 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
       if !sp.occupants.isEmpty && !canShareSpace p sp opt then
         let firstOcc := sp.occupants.headD player
         throw (.spaceAlreadyOccupied space firstOcc)
+      let isAnimalRoundSpace := space == .roundSheep || space == .roundBoar || space == .roundCattle
+      if p.lassoState == 3 && !isAnimalRoundSpace then
+        throw (.invalidOption "Lasso (No.88): 2nd worker must be placed on Sheep/Boar/Cattle space")
       let res ← applySpaceEffect st sp p opt
+      let nextLasso :=
+        if p.lassoState == 1 then
+          if isAnimalRoundSpace then 2 else 3
+        else 0
       let pDone := { res.player with
         availableWorkers := res.player.availableWorkers - 1
         r14WorkersPlaced := if st.round == 14 then res.player.r14WorkersPlaced + 1 else res.player.r14WorkersPlaced
+        lassoState := nextLasso
         crockPendingItem := false }
       let spDone := { res.space with occupants := res.space.occupants ++ [player] }
       let players0 := st.players.set! player.val pDone
@@ -2576,7 +2760,25 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
       let players2 := res.otherGifts.foldl
         (fun acc (target, r, amt) => acc.modify target.val (fun tp => { tp with supply := tp.supply.add r amt }))
         players1
-      let players3 := maybeTriggerPastor (applyCharcoalBurner players2 res.builtBread)
+      let builtWell := st.availableMajors.contains .well && !res.availableMajors.contains .well
+      let playedVillageWell :=
+        match opt with
+        | .playMinor mp => mp.cardId == 66
+        | .startingPlayer (some mp) _ => mp.cardId == 66
+        | .familyAndMinor (some mp) _ => mp.cardId == 66
+        | .renovateAndMinor mp .. => mp.cardId == 66
+        | _ => false
+      let playedFlagonWithWell :=
+        let playedFlagon :=
+          match opt with
+          | .playMinor mp => mp.cardId == 87
+          | .startingPlayer (some mp) _ => mp.cardId == 87
+          | .familyAndMinor (some mp) _ => mp.cardId == 87
+          | .renovateAndMinor mp .. => mp.cardId == 87
+          | _ => false
+        playedFlagon && (!res.availableMajors.contains .well || players2.any (fun pl => pl.majors.contains .well || pl.hasCard 66))
+      let players2b := if builtWell || playedVillageWell || playedFlagonWithWell then applyFlagon players2 else players2
+      let players3 := maybeTriggerPastor (applyCharcoalBurner players2b res.builtBread)
       let (players', bakePrompts) := applyBakeGlobalEffects players3 player res.bakedGrain
       let spaces0 := st.spaces.set! spIdx spDone
       let spaces' := res.addedSpaces.foldl (fun acc ns => acc.push ns) spaces0
@@ -2592,7 +2794,10 @@ def step (st : GameState) (act : Action) : Except GameError GameState :=
           choiceQueue := rest
           resumeTurnAfterPlayer := some player }
       | [] =>
-        pure (resumeAfterTurn st' player)
+        if nextLasso ≥ 2 then
+          pure { st' with phase := .work player, choiceQueue := [], resumeTurnAfterPlayer := none }
+        else
+          pure (resumeAfterTurn st' player)
 
 /-! ### Lean 4 による状態遷移・カード効果不変条件の形式証明 -/
 

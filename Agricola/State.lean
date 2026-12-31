@@ -57,6 +57,8 @@ structure PlayerState where
   scheduledGuests    : List Nat := []
   /-- ラウンド14にアクションへ置いた家族数（ゲスト含む、共同体長 No.227 用） -/
   r14WorkersPlaced   : Nat := 0
+  /-- 投げ縄（No.88）状態: 0=非活性, 1=1人目待ち, 2=2人目自由, 3=2人目は羊/猪/牛必須 -/
+  lassoState         : Nat := 0
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -134,9 +136,10 @@ def PlayerState.effectiveRequiredFood (p : PlayerState) : Nat :=
   else
     2 * adults + p.newborns
 
-/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・厩作り No.208・家畜守 No.216 等）を反映した家畜収容補正 -/
+/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・動物園 No.102・厩作り No.208・家畜守 No.216 等）を反映した家畜収容補正 -/
 def PlayerState.capacityMods (p : PlayerState) : CapacityModifiers :=
   { extraAnySlots       := if p.hasCard 58 then 2 else 0
+    extraTypedSlots     := if p.hasCard 102 then { sheep := 1, boar := 1, cattle := 1 } else {}
     shepherdPipeActive  := p.hasCard 29
     drinkingTroughCount := if p.hasCard 59 then 1 else 0
     stablemasterActive  := p.hasCard 208
@@ -194,6 +197,7 @@ inductive ChoiceOption where
   | sowVegCoord (coord : Coord)
   | sowVirtualCard (cardId : CardId)
   | takeClayOrPoints (takePoints : Bool)
+  | takeFoodOrPoints (takePoints : Bool)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 自分または他家のアクションで発生する割り込みプロンプト -/
@@ -226,6 +230,8 @@ structure GameState where
   choiceQueue           : List PendingPrompt := []
   resumeTurnAfterPlayer : Option PlayerId := none
   resumePhase           : Option Phase := none
+  feedingQueue          : List PlayerId := []
+  pendingRoundEnd       : Bool := false
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 累積仕様に従ってスペースを補充する -/
@@ -304,6 +310,7 @@ inductive CardAbilityArg where
   | clayFirer (bulk : Bool)
   | claySellerRes (res : Resource)
   | claySellerAnimal (anim : Animal)
+  | activateLasso
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/
@@ -312,6 +319,7 @@ inductive HarvestCardArg where
   | feedPellets (anim : Animal)
   | bakerBake (bakes : List (EquipmentRef × Nat))
   | handMill (grainCount : Nat)
+  | cornStorehouse (coords : List Coord)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- ワーカー配置時の追加オプション -/

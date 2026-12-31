@@ -113,7 +113,36 @@ def cardEndgameBonus (p : PlayerState) : Int :=
       let req := if hasPlowLike then 6 else 5
       if p.farm.fieldCount ≥ req then 2 else 0
     else 0
-  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake
+  let schnaps : Int :=
+    if p.hasCard 98 then
+      if p.supply.vegetable ≥ 6 then 2
+      else if p.supply.vegetable == 5 then 1
+      else 0
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps
+
+/-- 家畜の餌 (No.101): 得点計算直前に所有済みの家畜種ごとに収容可能な範囲で最大+1頭（全6順から得点最大を採用） -/
+private def bestAnimalFeedLivestock (p : PlayerState) : Livestock :=
+  if !p.hasCard 101 then p.livestock
+  else
+    let mods := p.capacityMods
+    let tryOrder (order : List Animal) : Livestock :=
+      order.foldl (fun l anim =>
+        let owned : Bool := match anim with
+          | .sheep  => p.livestock.sheep > 0
+          | .boar   => p.livestock.boar > 0
+          | .cattle => p.livestock.cattle > 0
+        if owned then accommodateUpToWithMods mods p.farm l anim 1 else l) p.livestock
+    let orders : List (List Animal) := [
+      [.sheep, .boar, .cattle], [.sheep, .cattle, .boar],
+      [.boar, .sheep, .cattle], [.boar, .cattle, .sheep],
+      [.cattle, .sheep, .boar], [.cattle, .boar, .sheep]
+    ]
+    let animScore (l : Livestock) : Int :=
+      scoreGrainOrSheep l.sheep + scoreBoar l.boar + scoreCattle l.cattle
+    orders.foldl (fun best ord =>
+      let cand := tryOrder ord
+      if animScore cand > animScore best then cand else best) p.livestock
 
 /-- プレイヤーの現在盤面から得点サマリーを生成する（単体計算用） -/
 def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
@@ -123,7 +152,8 @@ def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
   let effBegging :=
     if p.hasCard 153 then p.beggingCards - Nat.min p.beggingCards 2
     else p.beggingCards
-  mkScoreSummary p.farm p.supply p.livestock p.familyMembers effBegging cardPts bonusPts
+  let effLivestock := bestAnimalFeedLivestock p
+  mkScoreSummary p.farm p.supply effLivestock p.familyMembers effBegging cardPts bonusPts
 
 /-- 他家比較が必要な終了時ボーナス（大農場管理人 No.170、代官 No.217 等）込みの得点サマリー -/
 def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerState) : ScoreSummary :=
