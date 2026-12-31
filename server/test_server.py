@@ -246,6 +246,141 @@ class ServerE2ETest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(ok_new["seat"], p2_seat)
 
+    def test_two_humans_plus_three_cpus_full_game(self) -> None:
+        # 1. Create room with 2 humans and start with fillWithCpu=True
+        status, created = _req(
+            self.base_url,
+            "POST",
+            "/api/rooms",
+            {
+                "hostName": "ホスト",
+                "seed": 123,
+                "withCards": True,
+                "useDraft": True,
+                "clockMode": "realtime",
+                "timeControl": {"enabled": False},
+                "demoMode": False,
+                "startImmediately": False,
+            },
+            uid="host-cpu-test",
+        )
+        self.assertEqual(status, 201)
+        room_id = created["roomId"]
+        invite_token = parse_qs(urlparse(created["inviteUrl"]).query)["invite"][0]
+
+        status, _ = _req(
+            self.base_url,
+            "POST",
+            f"/api/rooms/{room_id}/join",
+            {"inviteToken": invite_token, "name": "友達2"},
+            uid="guest-cpu-test",
+        )
+        self.assertEqual(status, 200)
+
+        status, started = _req(
+            self.base_url,
+            "POST",
+            f"/api/rooms/{room_id}/start",
+            {"fillWithCpu": True},
+            uid="host-cpu-test",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(started["status"], "playing")
+        uid_by_seat = started["uidBySeat"]
+        cpu_seats = [i for i, u in enumerate(uid_by_seat) if u and u.startswith("cpu:")]
+        self.assertEqual(len(cpu_seats), 3)
+
+        # All 3 CPU seats should have already auto-picked in draft round 1
+        pviews = started["publicView"]["playerViews"]
+        for cs in cpu_seats:
+            self.assertTrue(pviews[cs]["draftPicked"])
+
+        # 2. Complete all 7 draft rounds for the 2 human players
+        human_uids = {
+            "host-cpu-test": uid_by_seat.index("host-cpu-test"),
+            "guest-cpu-test": uid_by_seat.index("guest-cpu-test"),
+        }
+        for _ in range(10):
+            status, view = _req(self.base_url, "GET", f"/api/rooms/{room_id}", uid="host-cpu-test")
+            self.assertEqual(status, 200)
+            if view["phaseKind"] != "draft":
+                break
+            for uid, seat in human_uids.items():
+                status, hview = _req(self.base_url, "GET", f"/api/rooms/{room_id}", uid=uid)
+                self.assertEqual(status, 200)
+                if hview["phaseKind"] != "draft":
+                    break
+                hand = hview["privateHand"]
+                if not hand["draftPicked"]:
+                    act = {
+                        "draftPick": {
+                            "player": seat,
+                            "occupation": hand["draftOccPack"][0],
+                            "minor": hand["draftMinorPack"][0],
+                        }
+                    }
+                    status, _ = _req(
+                        self.base_url,
+                        "POST",
+                        f"/api/rooms/{room_id}/action",
+                        {"action": act},
+                        uid=uid,
+                    )
+                    self.assertEqual(status, 200)
+
+        # 3. Play through all 14 rounds to gameOver (humans play simple legal spaces)
+        from cpu import _choice_candidates, _feeding_candidates, _work_candidates
+        import random
+
+        rng = random.Random(999)
+        for step in range(400):
+            status, view = _req(self.base_url, "GET", f"/api/rooms/{room_id}", uid="host-cpu-test")
+            self.assertEqual(status, 200)
+            if view["status"] == "finished" or view["phaseKind"] == "gameOver":
+                break
+
+            phase_kind = view["phaseKind"]
+            phase_val = view["phaseValue"]
+            if phase_kind in ("work", "harvestFeeding"):
+                active_seat = int(phase_val)
+            elif phase_kind == "awaitingChoice" and isinstance(phase_val, dict):
+                active_seat = int(phase_val["player"])
+            else:
+                self.fail(f"Unexpected phase during main game: {phase_kind} {phase_val}")
+
+            # Active seat must always be one of the 2 human players (CPUs auto-advance)
+            active_uid = uid_by_seat[active_seat]
+            self.assertIn(active_uid, human_uids, f"CPU seat {active_seat} did not auto-advance at step {step}")
+
+            # Pick a legal human action using the same candidate generator
+            rec = self.app.store.get(room_id)
+            if phase_kind == "work":
+                cands = _work_candidates(rec, active_seat, rng)
+            elif phase_kind == "harvestFeeding":
+                cands = _feeding_candidates(rec, active_seat)
+            else:
+                cands = _choice_candidates(rec, active_seat)
+
+            moved = False
+            for act in cands:
+                st, _ = _req(
+                    self.base_url,
+                    "POST",
+                    f"/api/rooms/{room_id}/action",
+                    {"action": act},
+                    uid=active_uid,
+                )
+                if st == 200:
+                    moved = True
+                    break
+            self.assertTrue(moved, f"Human seat {active_seat} had no legal move in {phase_kind}")
+
+        status, final_view = _req(self.base_url, "GET", f"/api/rooms/{room_id}", uid="host-cpu-test")
+        self.assertEqual(status, 200)
+        self.assertEqual(final_view["status"], "finished")
+        self.assertEqual(final_view["phaseKind"], "gameOver")
+        self.assertEqual(final_view["publicView"]["round"], 14)
+
 
 if __name__ == "__main__":
     unittest.main()

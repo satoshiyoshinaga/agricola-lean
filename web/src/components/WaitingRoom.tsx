@@ -6,7 +6,7 @@ interface WaitingRoomProps {
   submitting: boolean;
   onJoin: (name: string, slot: number | null) => void;
   onLeave: () => void;
-  onStart: (fillEmpty: boolean) => void;
+  onStart: (opts: { fillEmpty: boolean; fillWithCpu: boolean }) => void;
   onBackToLobby: () => void;
   onToast: (msg: string) => void;
 }
@@ -28,6 +28,7 @@ export function WaitingRoom({
   const [name, setName] = useState(myCurrentName);
   const [selectedSlot, setSelectedSlot] = useState<number | null>(mySlot);
   const [fillEmpty, setFillEmpty] = useState(room.demoMode);
+  const [fillWithCpu, setFillWithCpu] = useState(false);
 
   async function copyInvite() {
     const url = room.inviteUrl;
@@ -47,7 +48,8 @@ export function WaitingRoom({
     ? `非同期（1手${room.asyncTurnHours}時間）`
     : "持ち時間制";
 
-  const canStart = room.isHost && !submitting && (occupiedCount >= 5 || fillEmpty);
+  const emptyCount = Math.max(0, 5 - occupiedCount);
+  const canStart = room.isHost && !submitting && (occupiedCount >= 5 || fillEmpty || fillWithCpu);
 
   return (
     <div className="container">
@@ -161,25 +163,47 @@ export function WaitingRoom({
         <section className="panel">
           <h2 className="panel-title">ゲーム開始（ホスト操作）</h2>
           {occupiedCount < 5 && (
-            <label className="toggle-row" style={{ marginBottom: 10 }}>
-              <span className="small">空き枠をテスト席（プレイヤーN）にして開始</span>
-              <input
-                id="fill-empty-slots"
-                name="fillEmptySlots"
-                type="checkbox"
-                checked={fillEmpty}
-                onChange={(e) => setFillEmpty(e.target.checked)}
-              />
-            </label>
+            <>
+              <label className="toggle-row" htmlFor="fill-with-cpu" style={{ marginBottom: 8 }}>
+                <span className="small">空き枠を CPU 席（自動プレイ）にして開始（+{emptyCount}席）</span>
+                <input
+                  id="fill-with-cpu"
+                  name="fillWithCpu"
+                  type="checkbox"
+                  checked={fillWithCpu}
+                  onChange={(e) => {
+                    setFillWithCpu(e.target.checked);
+                    if (e.target.checked) setFillEmpty(false);
+                  }}
+                />
+              </label>
+              {room.demoMode && (
+                <label className="toggle-row" htmlFor="fill-empty-slots" style={{ marginBottom: 10 }}>
+                  <span className="small">空き枠を手動テスト席（プレイヤーN）にして開始</span>
+                  <input
+                    id="fill-empty-slots"
+                    name="fillEmptySlots"
+                    type="checkbox"
+                    checked={fillEmpty}
+                    onChange={(e) => {
+                      setFillEmpty(e.target.checked);
+                      if (e.target.checked) setFillWithCpu(false);
+                    }}
+                  />
+                </label>
+              )}
+            </>
           )}
           <button
             type="button"
             className="btn btn-primary"
             disabled={!canStart}
-            onClick={() => onStart(fillEmpty)}
+            onClick={() => onStart({ fillEmpty, fillWithCpu })}
           >
             {submitting
               ? "開始中..."
+              : occupiedCount < 5 && fillWithCpu
+              ? `席順シャッフル＆ゲーム開始 (${occupiedCount}人 + CPU ${emptyCount})`
               : `席順シャッフル＆ゲーム開始 (${occupiedCount}/5人)`}
           </button>
         </section>

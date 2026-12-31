@@ -33,6 +33,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from auth import AuthError, AuthProvider, AuthUser
 from cards import load_card_catalog
+from cpu import advance_cpu_turns, make_cpu_uid
 from store import (
     SEAT_COUNT,
     FirestoreRoomStore,
@@ -537,6 +538,7 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
         def _handle_start(self, room_id: str, user: AuthUser) -> None:
             body = self._read_json_body()
             fill_empty = bool(body.get("fillEmpty", False))
+            fill_with_cpu = bool(body.get("fillWithCpu", False))
 
             def _mutate(rec: RoomRecord) -> tuple[str | None, None]:
                 if user.uid != rec.host_uid:
@@ -545,17 +547,27 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                     raise RoomError(409, "すでにゲームが開始されています")
 
                 occupied = [s for s in rec.lobby_slots if s.get("uid")]
-                if len(occupied) < SEAT_COUNT and not fill_empty:
+                if len(occupied) < SEAT_COUNT and not (fill_empty or fill_with_cpu):
                     raise RoomError(409, "5人揃ってから開始してください")
 
                 slot_names: list[str] = []
                 slot_uids: list[str | None] = []
+                cpu_num = 1
                 for idx, s in enumerate(rec.lobby_slots):
                     uid = s.get("uid")
                     name = str(s.get("name") or "").strip()
                     if uid:
                         slot_uids.append(str(uid))
                         slot_names.append(name or f"プレイヤー{idx + 1}")
+                    elif fill_with_cpu:
+                        cpu_uid = make_cpu_uid(idx)
+                        cpu_name = name or f"CPU {cpu_num}"
+                        cpu_num += 1
+                        s["uid"] = cpu_uid
+                        s["name"] = cpu_name
+                        s["isCpu"] = True
+                        slot_uids.append(cpu_uid)
+                        slot_names.append(cpu_name)
                     else:
                         slot_uids.append(None)
                         fallback = name or f"プレイヤー{idx + 1}"
@@ -564,6 +576,7 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
 
                 chosen_seed = rec.seed if rec.seed is not None else (secrets.randbelow(1_000_000) + 1)
                 self._build_started_fields(rec, slot_names=slot_names, slot_uids=slot_uids, seed=chosen_seed)
+                advance_cpu_turns(app.engine, rec)
                 rec.version += 1
                 return ("gameStarted", None)
 
@@ -685,6 +698,8 @@ def make_handler(app: AppState) -> type[BaseHTTPRequestHandler]:
                 rec.version += 1
                 rec.updated_at_ms = ts
                 rec.sync_clocks(ts)
+
+                advance_cpu_turns(app.engine, rec)
 
                 new_phase_kind, new_phase_val = extract_phase_info(rec.public_view.get("phase"))
                 rec.phase_kind = new_phase_kind

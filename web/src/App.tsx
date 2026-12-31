@@ -379,11 +379,11 @@ export function App() {
     }
   }
 
-  async function handleStartRoom(fillEmpty: boolean) {
+  async function handleStartRoom(opts: { fillEmpty: boolean; fillWithCpu: boolean }) {
     if (!room || submitting) return;
     setSubmitting(true);
     try {
-      const { data } = await startRoom(room.roomId, fillEmpty);
+      const { data } = await startRoom(room.roomId, opts);
       if (!data.ok) {
         showToast(data.message ?? "ゲーム開始に失敗しました", 3200);
         return;

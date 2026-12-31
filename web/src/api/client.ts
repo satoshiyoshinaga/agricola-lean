@@ -124,12 +124,15 @@ export async function leaveRoom(roomId: string): Promise<{ status: number; data:
 
 export async function startRoom(
   roomId: string,
-  fillEmpty: boolean
+  opts: { fillEmpty?: boolean; fillWithCpu?: boolean } = {}
 ): Promise<{ status: number; data: RoomPayload }> {
   const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/start`, {
     method: "POST",
     headers: await authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ fillEmpty }),
+    body: JSON.stringify({
+      fillEmpty: Boolean(opts.fillEmpty),
+      fillWithCpu: Boolean(opts.fillWithCpu),
+    }),
   });
   const data = (await res.json()) as RoomPayload;
   return { status: res.status, data };
