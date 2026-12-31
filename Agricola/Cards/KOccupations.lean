@@ -40,7 +40,40 @@ def kOccupationCards : List CardSpec := [
   { id := 280, deck := .K, kind := .occupation
     nameJa := "革なめし工", nameEn := "Tanner", minPlayers := 3 },
   { id := 281, deck := .K, kind := .occupation
-    nameJa := "行商人", nameEn := "Traveling Salesman", minPlayers := 1 }
+    nameJa := "行商人", nameEn := "Traveling Salesman", minPlayers := 1 },
+  { id := 282, deck := .K, kind := .occupation
+    nameJa := "執事", nameEn := "House Steward", minPlayers := 3 },
+  { id := 283, deck := .K, kind := .occupation
+    nameJa := "木材運び", nameEn := "Wood Deliveryman", minPlayers := 1 },
+  { id := 284, deck := .K, kind := .occupation
+    nameJa := "木材配り", nameEn := "Wood Distributor", minPlayers := 1 },
+  { id := 285, deck := .K, kind := .occupation
+    nameJa := "ブリキ職人", nameEn := "Tinsmith", minPlayers := 3 },
+  { id := 286, deck := .K, kind := .occupation
+    nameJa := "小農夫", nameEn := "Smallholder", minPlayers := 1 },
+  { id := 287, deck := .K, kind := .occupation
+    nameJa := "倉庫主", nameEn := "Storehouse Clerk", minPlayers := 4 },
+  { id := 288, deck := .K, kind := .occupation
+    nameJa := "倉庫番", nameEn := "Storehouse Keeper", minPlayers := 4 },
+  { id := 289, deck := .K, kind := .occupation
+    nameJa := "営農家", nameEn := "Countryman", minPlayers := 4 },
+  { id := 290, deck := .K, kind := .occupation
+    nameJa := "レンガ職人", nameEn := "Clay Worker", minPlayers := 1 },
+  { id := 291, deck := .K, kind := .occupation
+    nameJa := "愛人", nameEn := "Lover", minPlayers := 3
+    cost := .supply { food := 4 } },
+  { id := 292, deck := .K, kind := .occupation
+    nameJa := "露天商の女", nameEn := "Market Woman", minPlayers := 1 },
+  { id := 293, deck := .K, kind := .occupation
+    nameJa := "鋤手", nameEn := "Ploughman", minPlayers := 1 },
+  { id := 294, deck := .K, kind := .occupation
+    nameJa := "柴結び", nameEn := "Brushwood Collector", minPlayers := 3 },
+  { id := 295, deck := .K, kind := .occupation
+    nameJa := "牛飼い", nameEn := "Cattle Breeder", minPlayers := 4 },
+  { id := 296, deck := .K, kind := .occupation
+    nameJa := "種屋", nameEn := "Seed Seller", minPlayers := 3 },
+  { id := 297, deck := .K, kind := .occupation
+    nameJa := "羊農", nameEn := "Sheep Farmer", minPlayers := 3 }
 ]
 
 end Agricola

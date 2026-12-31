@@ -268,7 +268,12 @@ def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerS
         effBegging == 0
       if noNeg then 5 else 0
     else 0
-  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus + villageElder + churchWarden + constable }
+  let houseSteward : Int :=
+    if allPlayers.any (·.hasCard 282) then
+      let maxRooms := allPlayers.foldl (fun m pl => Nat.max m pl.farm.roomCount) 0
+      if p.farm.roomCount == maxRooms then 3 else 0
+    else 0
+  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus + villageElder + churchWarden + constable + houseSteward }
 
 /-- プレイヤーの現在得点を計算する -/
 def PlayerState.score (p : PlayerState) : Int :=

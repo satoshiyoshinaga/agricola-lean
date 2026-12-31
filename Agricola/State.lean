@@ -67,6 +67,8 @@ structure PlayerState where
   spitRoastUsed            : Bool := false
   /-- 葦の家（No.138）に仮住まいしている家族コマがいるか -/
   reedHutMember            : Bool := false
+  /-- 鋤手（No.293）の畑耕作予定ラウンド一覧 -/
+  scheduledPlows           : List Nat := []
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -152,6 +154,7 @@ def PlayerState.capacityMods (p : PlayerState) : CapacityModifiers :=
     extraAnySlots       := if p.hasCard 58 then 2 else 0
     extraTypedSlots     := if p.hasCard 102 then { sheep := 1, boar := 1, cattle := 1 } else {}
     shepherdPipeActive  := p.hasCard 29
+    smallholderActive   := p.hasCard 286
     drinkingTroughCount := if p.hasCard 59 then 1 else 0
     stablemasterActive  := p.hasCard 208
     animalKeeperActive  := p.hasCard 216
@@ -174,6 +177,7 @@ structure SpaceState where
   accumulated : Nat := 0
   occupants   : List PlayerId := []
   bonusFood   : Nat := 0
+  bonusWood   : Nat := 0
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 大進歩購入オプション（かまど→調理場アップグレード、暖炉の即時パン焼き、任意資材割引対応） -/
@@ -243,6 +247,8 @@ inductive ChoiceOption where
   | pieceworkerBuy (res : Resource)
   | wetNurseGrow (count : Nat)
   | acrobatMove (space : ActionSpaceId) (opt : PlacementOption := .none)
+  | distributeWood (eachAmt : Nat)
+  | countrymanMove (space : ActionSpaceId) (opt : PlacementOption := .none)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 自分または他家のアクションで発生する割り込みプロンプト -/
@@ -354,6 +360,7 @@ inductive FoodConversion where
   | meatSeller (item : CookItem)
   | quarrymanStone
   | butcher (item : CookItem)
+  | tinsmithClay (wellPair : Bool := false)
   deriving Repr, BEq, DecidableEq, Inhabited, ToJson, FromJson
 
 /-- いつでも発動できるカード能力の引数 -/
@@ -369,6 +376,7 @@ inductive CardAbilityArg where
   | cornProfiteer
   | placePeltsFood (count : Nat)
   | placeBasinWood (count : Nat)
+  | sheepFarmerTrade
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/

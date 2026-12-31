@@ -283,8 +283,8 @@ private def bumpSlaughterCounters (p : PlayerState) (anim : Animal) (count : Nat
   else p3
 
 /-- いつでも食料変換の適用 -/
-def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) :
-    Except GameError PlayerState := do
+def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat)
+    (wellBuilt : Bool := false) : Except GameError PlayerState := do
   if count == 0 then
     throw (.invalidOption "conversion count must be at least 1")
   match conv with
@@ -437,6 +437,19 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
       pure (bumpSlaughterCounters { p with livestock := { p.livestock with cattle := p.livestock.cattle - count }, supply := p.supply.add .food (count * 3) } .cattle count)
     | .vegetable =>
       throw (.invalidOption "Butcher (No.247) only converts livestock")
+  | .tinsmithClay wellPair =>
+    if !p.hasCard 285 then
+      throw (.insufficientResources "player does not have Tinsmith (No.285) in play")
+    if wellPair then
+      if !wellBuilt then
+        throw (.invalidOption "Tinsmith (No.285) 2 clay -> 3 food requires a Well or Village Well to be built")
+      if p.supply.clay < 2 * count then
+        throw (.insufficientResources s!"need {2 * count} clay for Tinsmith (No.285)")
+      pure { p with supply := { p.supply with clay := p.supply.clay - 2 * count, food := p.supply.food + 3 * count } }
+    else
+      if p.supply.clay < count then
+        throw (.insufficientResources s!"need {count} clay for Tinsmith (No.285)")
+      pure { p with supply := { p.supply with clay := p.supply.clay - count, food := p.supply.food + count } }
 
 
 /-- 家畜を逃がす処理 -/
