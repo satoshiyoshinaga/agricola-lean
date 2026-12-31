@@ -61,6 +61,10 @@ structure PlayerState where
   lassoState               : Nat := 0
   /-- 柵運び（No.265）の柵到着予定ラウンド一覧 -/
   scheduledFenceDeliveries : List Nat := []
+  /-- 温室（No.117）の野菜取得予定ラウンド一覧 -/
+  scheduledGreenhouse      : List Nat := []
+  /-- 焼き串（No.109）今収穫の使用済みフラグ -/
+  spitRoastUsed            : Bool := false
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -138,9 +142,10 @@ def PlayerState.effectiveRequiredFood (p : PlayerState) : Nat :=
   else
     2 * adults + p.newborns
 
-/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・動物園 No.102・厩作り No.208・家畜守 No.216 等）を反映した家畜収容補正 -/
+/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・動物園 No.102・ヤギ No.120・厩作り No.208・家畜守 No.216・調教師 No.306 等）を反映した家畜収容補正 -/
 def PlayerState.capacityMods (p : PlayerState) : CapacityModifiers :=
-  { extraAnySlots       := if p.hasCard 58 then 2 else 0
+  { housePetSlots       := if p.hasCard 120 then 0 else if p.hasCard 306 then p.farm.roomCount else 1
+    extraAnySlots       := if p.hasCard 58 then 2 else 0
     extraTypedSlots     := if p.hasCard 102 then { sheep := 1, boar := 1, cattle := 1 } else {}
     shepherdPipeActive  := p.hasCard 29
     drinkingTroughCount := if p.hasCard 59 then 1 else 0
@@ -248,6 +253,7 @@ structure GameState where
   tasterFirstPlayer     : Option PlayerId := none
   tasterReturnToStart   : Bool := false
   fenceBuilderMarks     : List (PlayerId × ActionSpaceId) := []
+  minorDrawPile         : List CardId := []
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 累積仕様に従ってスペースを補充する -/
@@ -340,6 +346,7 @@ inductive HarvestCardArg where
   | cornStorehouse (coords : List Coord)
   | harvestHelper (target : PlayerId) (coord : Coord)
   | cabinetmaker (planeExtraWood : Bool := false)
+  | sawmill (planeExtraWood : Bool := false)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- ワーカー配置時の追加オプション -/

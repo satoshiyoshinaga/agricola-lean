@@ -125,7 +125,22 @@ def cardEndgameBonus (p : PlayerState) : Int :=
   let milkingHand : Int :=
     if p.hasCard 246 then (p.livestock.cattle / 2 : Int)
     else 0
-  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps + hideFarmer + milkingHand
+  let brewery : Int :=
+    if p.hasCard 110 && p.supply.grain ≥ 9 then 1 else 0
+  let sawmill : Int :=
+    if p.hasCard 122 then
+      if p.supply.wood ≥ 5 then 3
+      else if p.supply.wood == 4 then 2
+      else if p.supply.wood ≥ 2 then 1
+      else 0
+    else 0
+  let strongbox : Int :=
+    if p.hasCard 123 then
+      if p.farm.roomCount ≥ 6 then 4
+      else if p.farm.roomCount == 5 then 2
+      else 0
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps + hideFarmer + milkingHand + brewery + sawmill + strongbox
 
 /-- 家畜の餌 (No.101): 得点計算直前に所有済みの家畜種ごとに収容可能な範囲で最大+1頭（全6順から得点最大を採用） -/
 private def bestAnimalFeedLivestock (p : PlayerState) : Livestock :=
@@ -154,7 +169,9 @@ private def bestAnimalFeedLivestock (p : PlayerState) : Livestock :=
 def PlayerState.scoreSummary (p : PlayerState) : ScoreSummary :=
   let majorPts := p.majors.foldl (fun acc m => acc + m.basePoints) 0
   let cardPts := majorPts + playedCardBasePoints p
-  let bonusPts := p.majors.foldl (fun acc m => acc + m.bonusPoints p.supply) 0 + p.bonusPointsEarned + cardEndgameBonus p
+  let majBonus := p.majors.foldl (fun acc m =>
+    if m == .joinery && p.hasCard 122 then acc else acc + m.bonusPoints p.supply) 0
+  let bonusPts := majBonus + p.bonusPointsEarned + cardEndgameBonus p
   let effBegging :=
     if p.hasCard 153 then p.beggingCards - Nat.min p.beggingCards 2
     else p.beggingCards
