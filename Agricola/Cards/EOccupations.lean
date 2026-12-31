@@ -174,7 +174,61 @@ def eOccupationCards : List CardSpec := [
     minPlayers := 1 },
   { id := 201, deck := .E, kind := .occupation
     nameJa := "牛使い", nameEn := "Cattle Whisperer"
-    minPlayers := 4 }
+    minPlayers := 4 },
+  { id := 202, deck := .E, kind := .occupation
+    nameJa := "季節労働者", nameEn := "Seasonal Worker"
+    minPlayers := 1 },
+  { id := 203, deck := .E, kind := .occupation
+    nameJa := "羊飼い", nameEn := "Shepherd"
+    minPlayers := 4 },
+  { id := 204, deck := .E, kind := .occupation
+    nameJa := "羊飼い親方", nameEn := "Master Shepherd"
+    minPlayers := 4 },
+  { id := 205, deck := .E, kind := .occupation
+    nameJa := "葦集め", nameEn := "Reed Collector"
+    minPlayers := 3 },
+  { id := 206, deck := .E, kind := .occupation
+    nameJa := "ブタ飼い", nameEn := "Swineherd"
+    minPlayers := 4 },
+  { id := 207, deck := .E, kind := .occupation
+    nameJa := "厩番", nameEn := "Stablehand"
+    minPlayers := 1 },
+  { id := 208, deck := .E, kind := .occupation
+    nameJa := "厩作り", nameEn := "Stablemaster"
+    minPlayers := 1 },
+  { id := 209, deck := .E, kind := .occupation
+    nameJa := "石持ち", nameEn := "Quarryman"
+    minPlayers := 3 },
+  { id := 210, deck := .E, kind := .occupation
+    nameJa := "石運び", nameEn := "Stone Carrier"
+    minPlayers := 1 },
+  { id := 211, deck := .E, kind := .occupation
+    nameJa := "石切り", nameEn := "Stonecutter"
+    minPlayers := 3 },
+  { id := 212, deck := .E, kind := .occupation
+    nameJa := "踊り手", nameEn := "Dancer"
+    minPlayers := 4 },
+  { id := 213, deck := .E, kind := .occupation
+    nameJa := "家畜の世話人", nameEn := "Stockman"
+    minPlayers := 4 },
+  { id := 214, deck := .E, kind := .occupation
+    nameJa := "陶工", nameEn := "Potter"
+    minPlayers := 3 },
+  { id := 215, deck := .E, kind := .occupation
+    nameJa := "家畜小作人", nameEn := "Tenant Farmer"
+    minPlayers := 4 },
+  { id := 216, deck := .E, kind := .occupation
+    nameJa := "家畜守", nameEn := "Animal Keeper"
+    minPlayers := 4 },
+  { id := 217, deck := .E, kind := .occupation
+    nameJa := "代官", nameEn := "Reeve"
+    minPlayers := 3 },
+  { id := 218, deck := .E, kind := .occupation
+    nameJa := "大工", nameEn := "Carpenter"
+    minPlayers := 1 },
+  { id := 341, deck := .E, kind := .occupation
+    nameJa := "ギルド長", nameEn := "Guildmaster"
+    minPlayers := 3 }
 ]
 
 end Agricola

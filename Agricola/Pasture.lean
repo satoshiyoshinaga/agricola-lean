@@ -213,30 +213,66 @@ def findAllocationWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock)
     Option AnimalAllocation :=
   let ps := f.pastures
   let unfenced := f.unfencedStableCount
-  let singleSlots := mods.housePetSlots + mods.extraAnySlots + unfenced
-  (allColorings ps.length).findSome? fun cols =>
-    let pairs := List.zip cols (ps.map (·.capacity))
-    let (capS, capB, capC) := pairs.foldl
-      (fun (s, b, c) (a, rawCap) =>
-        let baseCap := (if mods.smallholderActive && rawCap == 2 then 3 else rawCap) + 2 * mods.drinkingTroughCount
-        match a with
-        | .sheep  => (s + baseCap + (if mods.shepherdPipeActive then 2 else 0), b, c)
-        | .boar   => (s, b + baseCap, c)
-        | .cattle => (s, b, c + baseCap))
-      (mods.extraTypedSlots.sheep, mods.extraTypedSlots.boar, mods.extraTypedSlots.cattle)
-    let remS0 := l.sheep - capS
-    -- 角笛所持時は柵なし厩1つごとに追加で羊1頭（計2頭）を収容できる
-    let pipeBonus := if mods.shepherdPipeActive then Nat.min remS0 unfenced else 0
-    let remS := remS0 - pipeBonus
-    let remB := l.boar - capB
-    let remC := l.cattle - capC
-    if remS + remB + remC ≤ singleSlots then
-      some {
-        pastureAssignments := pairs
-        overflowToSingleSlots := { sheep := remS, boar := remB, cattle := remC }
-      }
-    else
-      none
+  let hasSM := mods.stablemasterActive && unfenced ≥ 1
+  let remUnfenced := if hasSM then unfenced - 1 else unfenced
+  let singleSlots := mods.housePetSlots + mods.extraAnySlots + remUnfenced
+  let smCandidates : List (Option Animal) :=
+    if hasSM then [some .sheep, some .boar, some .cattle] else [none]
+  let applySM (sm : Option Animal) (capS capB capC : Nat) : Nat × Nat × Nat :=
+    match sm with
+    | some .sheep  => (capS + 3, capB, capC)
+    | some .boar   => (capS, capB + 3, capC)
+    | some .cattle => (capS, capB, capC + 3)
+    | none         => (capS, capB, capC)
+  if mods.animalKeeperActive then
+    -- 家畜守 (No.216): 全牧場容量を混在プールとして扱い、羊・猪・牛を自由に割り当て可
+    let totalPastureCap := ps.foldl (fun acc pi =>
+      let bc := (if mods.smallholderActive && pi.capacity == 2 then 3 else pi.capacity) + 2 * mods.drinkingTroughCount
+      acc + bc) 0
+    let pipePastureBonus := if mods.shepherdPipeActive then 2 * ps.length else 0
+    smCandidates.findSome? fun sm =>
+      let (ts, tb, tc) := applySM sm mods.extraTypedSlots.sheep mods.extraTypedSlots.boar mods.extraTypedSlots.cattle
+      let rS0 := l.sheep - ts
+      let rS1 := rS0 - pipePastureBonus
+      let pipeStable := if mods.shepherdPipeActive then Nat.min rS1 remUnfenced else 0
+      let rS2 := rS1 - pipeStable
+      let rB := l.boar - tb
+      let rC := l.cattle - tc
+      let totalRem := rS2 + rB + rC
+      let overflow := totalRem - totalPastureCap
+      if overflow ≤ singleSlots then
+        some {
+          pastureAssignments := ps.map (fun pi => (.sheep, pi.capacity))
+          overflowToSingleSlots := { sheep := Nat.min rS2 overflow }
+        }
+      else
+        none
+  else
+    (allColorings ps.length).findSome? fun cols =>
+      let pairs := List.zip cols (ps.map (·.capacity))
+      let (capS0, capB0, capC0) := pairs.foldl
+        (fun (s, b, c) (a, rawCap) =>
+          let baseCap := (if mods.smallholderActive && rawCap == 2 then 3 else rawCap) + 2 * mods.drinkingTroughCount
+          match a with
+          | .sheep  => (s + baseCap + (if mods.shepherdPipeActive then 2 else 0), b, c)
+          | .boar   => (s, b + baseCap, c)
+          | .cattle => (s, b, c + baseCap))
+        (mods.extraTypedSlots.sheep, mods.extraTypedSlots.boar, mods.extraTypedSlots.cattle)
+      smCandidates.findSome? fun sm =>
+        let (capS, capB, capC) := applySM sm capS0 capB0 capC0
+        let remS0 := l.sheep - capS
+        -- 角笛所持時は残りの通常柵なし厩1つごとに追加で羊1頭（計2頭）を収容できる
+        let pipeBonus := if mods.shepherdPipeActive then Nat.min remS0 remUnfenced else 0
+        let remS := remS0 - pipeBonus
+        let remB := l.boar - capB
+        let remC := l.cattle - capC
+        if remS + remB + remC ≤ singleSlots then
+          some {
+            pastureAssignments := pairs
+            overflowToSingleSlots := { sheep := remS, boar := remB, cattle := remC }
+          }
+        else
+          none
 
 /-- カード補正を考慮して収容可否を判定する -/
 def canAccommodateWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock) : Bool :=
