@@ -6,9 +6,6 @@ namespace Agricola
 
 /-- 代表職業カード＋Iデッキ代表小進歩（Step 3-1 検証用） -/
 private def extraSampleCards : List CardSpec := [
-  { id := 181, deck := .E, kind := .occupation
-    nameJa := "コック", nameEn := "Cook"
-    minPlayers := 1 },
   { id := 202, deck := .E, kind := .occupation
     nameJa := "季節労働者", nameEn := "Seasonal Worker"
     minPlayers := 1 },

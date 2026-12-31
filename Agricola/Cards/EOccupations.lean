@@ -63,7 +63,62 @@ def eOccupationCards : List CardSpec := [
     createsActionSpace := true },
   { id := 165, deck := .E, kind := .occupation
     nameJa := "自由農夫", nameEn := "Yeoman Farmer"
-    minPlayers := 3 }
+    minPlayers := 3 },
+  { id := 166, deck := .E, kind := .occupation
+    nameJa := "庭職人", nameEn := "Undergardener"
+    minPlayers := 4 },
+  { id := 167, deck := .E, kind := .occupation
+    nameJa := "奇術師", nameEn := "Conjurer"
+    minPlayers := 4 },
+  { id := 168, deck := .E, kind := .occupation
+    nameJa := "八百屋", nameEn := "Greengrocer"
+    minPlayers := 3 },
+  { id := 169, deck := .E, kind := .occupation
+    nameJa := "昔語り", nameEn := "Storyteller"
+    minPlayers := 4 },
+  { id := 170, deck := .E, kind := .occupation
+    nameJa := "大農場管理人", nameEn := "Estate Manager"
+    minPlayers := 3 },
+  { id := 171, deck := .E, kind := .occupation
+    nameJa := "港湾労働者", nameEn := "Dock Worker"
+    minPlayers := 1 },
+  { id := 172, deck := .E, kind := .occupation
+    nameJa := "族長", nameEn := "Chief"
+    minPlayers := 1
+    cost := .supply { food := 2 } },
+  { id := 173, deck := .E, kind := .occupation
+    nameJa := "族長の娘", nameEn := "Chief's Daughter"
+    minPlayers := 1 },
+  { id := 174, deck := .E, kind := .occupation
+    nameJa := "家庭教師", nameEn := "Tutor"
+    minPlayers := 1 },
+  { id := 175, deck := .E, kind := .occupation
+    nameJa := "柵管理人", nameEn := "Hedge Keeper"
+    minPlayers := 1 },
+  { id := 176, deck := .E, kind := .occupation
+    nameJa := "木こり", nameEn := "Woodcutter"
+    minPlayers := 1 },
+  { id := 177, deck := .E, kind := .occupation
+    nameJa := "木大工", nameEn := "Wooden Hut Builder"
+    minPlayers := 3 },
+  { id := 178, deck := .E, kind := .occupation
+    nameJa := "小屋大工", nameEn := "Hut Builder"
+    minPlayers := 4 },
+  { id := 179, deck := .E, kind := .occupation
+    nameJa := "販売人", nameEn := "Merchant"
+    minPlayers := 1 },
+  { id := 180, deck := .E, kind := .occupation
+    nameJa := "小さい庭師", nameEn := "Hobby Farmer"
+    minPlayers := 4 },
+  { id := 181, deck := .E, kind := .occupation
+    nameJa := "コック", nameEn := "Cook"
+    minPlayers := 4 },
+  { id := 182, deck := .E, kind := .occupation
+    nameJa := "炭焼き", nameEn := "Charcoal Burner"
+    minPlayers := 3 },
+  { id := 183, deck := .E, kind := .occupation
+    nameJa := "かご編み", nameEn := "Basketmaker"
+    minPlayers := 4 }
 ]
 
 end Agricola

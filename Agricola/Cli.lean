@@ -79,8 +79,8 @@ structure PrivateHandView where
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- `PlayerState` から描画用 `PlayerView` を構築する -/
-def mkPlayerView (p : PlayerState) (_allPlayers : Array PlayerState := #[p]) : PlayerView :=
-  let summary := p.scoreSummary
+def mkPlayerView (p : PlayerState) (allPlayers : Array PlayerState := #[p]) : PlayerView :=
+  let summary := p.scoreSummaryInGame allPlayers
   { state        := p
     pastures     := p.farm.pastures
     allocation   := findAllocationWithMods p.capacityMods p.farm p.livestock
@@ -93,8 +93,8 @@ def mkGameView (st : GameState) : GameView :=
   { state := st, playerViews := st.players.map (fun p => mkPlayerView p st.players) }
 
 /-- `PlayerState` から非公開情報をマスクした `PublicPlayerView` を構築する -/
-def mkPublicPlayerView (p : PlayerState) (_allPlayers : Array PlayerState := #[p]) : PublicPlayerView :=
-  let summary := p.scoreSummary
+def mkPublicPlayerView (p : PlayerState) (allPlayers : Array PlayerState := #[p]) : PublicPlayerView :=
+  let summary := p.scoreSummaryInGame allPlayers
   { id                  := p.id
     supply              := p.supply
     livestock           := p.livestock
