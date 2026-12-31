@@ -65,6 +65,8 @@ structure PlayerState where
   scheduledGreenhouse      : List Nat := []
   /-- 焼き串（No.109）今収穫の使用済みフラグ -/
   spitRoastUsed            : Bool := false
+  /-- 葦の家（No.138）に仮住まいしている家族コマがいるか -/
+  reedHutMember            : Bool := false
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 指定カードを自分の場にプレイ済みか -/
@@ -130,19 +132,21 @@ def PlayerState.ownsBreadImprovement (p : PlayerState) : Bool :=
     | some spec => spec.hasBreadIcon
     | none      => false)
 
-/-- 収穫時の食料供給に必要な基本食料数（カード補正なし） -/
+/-- 収穫時の食料供給に必要な基本食料数（カード補正なし、葦の家 No.138 対応） -/
 def PlayerState.requiredFood (p : PlayerState) : Nat :=
-  2 * (p.familyMembers - p.newborns) + p.newborns
+  let extra := if p.reedHutMember then 1 else 0
+  2 * (p.familyMembers - p.newborns + extra) + p.newborns
 
-/-- カード効果（コック No.181 等）を反映した実際の必要食料数 -/
+/-- カード効果（コック No.181 等）を反映した実際の必要食料数（葦の家 No.138 対応） -/
 def PlayerState.effectiveRequiredFood (p : PlayerState) : Nat :=
-  let adults := p.familyMembers - p.newborns
+  let extra := if p.reedHutMember then 1 else 0
+  let adults := p.familyMembers - p.newborns + extra
   if p.hasCard 181 then
-    Nat.min adults 2 + p.familyMembers
+    Nat.min adults 2 + (p.familyMembers + extra)
   else
     2 * adults + p.newborns
 
-/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・動物園 No.102・ヤギ No.120・厩作り No.208・家畜守 No.216・調教師 No.306 等）を反映した家畜収容補正 -/
+/-- カード効果（家畜庭 No.58・角笛 No.29・水飲み場 No.59・動物園 No.102・ヤギ No.120・森の牧場 No.145・厩作り No.208・家畜守 No.216・調教師 No.306 等）を反映した家畜収容補正 -/
 def PlayerState.capacityMods (p : PlayerState) : CapacityModifiers :=
   { housePetSlots       := if p.hasCard 120 then 0 else if p.hasCard 306 then p.farm.roomCount else 1
     extraAnySlots       := if p.hasCard 58 then 2 else 0
@@ -150,7 +154,8 @@ def PlayerState.capacityMods (p : PlayerState) : CapacityModifiers :=
     shepherdPipeActive  := p.hasCard 29
     drinkingTroughCount := if p.hasCard 59 then 1 else 0
     stablemasterActive  := p.hasCard 208
-    animalKeeperActive  := p.hasCard 216 }
+    animalKeeperActive  := p.hasCard 216
+    unlimitedBoar       := p.hasCard 145 }
 
 /-- 食料供給処理（不足分だけ物乞いカードを受け取り、食料を0にする） -/
 def feedPlayer (p : PlayerState) : PlayerState :=
@@ -204,6 +209,7 @@ inductive ChoiceOption where
   | buyExtraAnimal (anim : Animal)
   | markSpace (space : ActionSpaceId)
   | buildFencesChoice (edges : List FenceEdge)
+  | sowFieldsChoice (sows : List (Coord × CropKind)) (sowCards : List CardId := [])
   | playOccupation (cardId : CardId) (payment : CostPayment := {})
   | playMinorChoice (play : MinorPlay)
   | buyMajorChoice (purchase : MajorPurchase)
@@ -335,6 +341,7 @@ inductive CardAbilityArg where
   | claySellerAnimal (anim : Animal)
   | activateLasso
   | cornProfiteer
+  | placePeltsFood (count : Nat)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/

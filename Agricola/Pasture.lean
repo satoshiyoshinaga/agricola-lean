@@ -198,6 +198,7 @@ structure CapacityModifiers where
   drinkingTroughCount : Nat := 0      -- 水飲み場(No.59): 各牧場の収容頭数+2
   stablemasterActive  : Bool := false -- 厩作り(No.208): 柵なし厩1棟を同種3頭枠に拡張
   animalKeeperActive  : Bool := false -- 家畜守(No.216): 牧場内で異種家畜の混在収容可
+  unlimitedBoar       : Bool := false -- 森の牧場(No.145): 猪を無制限に収容可
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 各牧場に3種類の家畜を割り当てる全パターンを生成する -/
@@ -236,7 +237,7 @@ def findAllocationWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock)
       let rS1 := rS0 - pipePastureBonus
       let pipeStable := if mods.shepherdPipeActive then Nat.min rS1 remUnfenced else 0
       let rS2 := rS1 - pipeStable
-      let rB := l.boar - tb
+      let rB := if mods.unlimitedBoar then 0 else l.boar - tb
       let rC := l.cattle - tc
       let totalRem := rS2 + rB + rC
       let overflow := totalRem - totalPastureCap
@@ -264,7 +265,7 @@ def findAllocationWithMods (mods : CapacityModifiers) (f : Farm) (l : Livestock)
         -- 角笛所持時は残りの通常柵なし厩1つごとに追加で羊1頭（計2頭）を収容できる
         let pipeBonus := if mods.shepherdPipeActive then Nat.min remS0 remUnfenced else 0
         let remS := remS0 - pipeBonus
-        let remB := l.boar - capB
+        let remB := if mods.unlimitedBoar then 0 else l.boar - capB
         let remC := l.cattle - capC
         if remS + remB + remC ≤ singleSlots then
           some {

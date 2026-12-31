@@ -2,7 +2,7 @@ import Agricola.Card
 
 namespace Agricola
 
-/-- Kデッキ 小さい進歩（順次追加、Batch 1: 105–126）の構造仕様定義 -/
+/-- Kデッキ 小さい進歩 全43枚（No.105–146, 339）の構造仕様定義 -/
 def kMinorCards : List CardSpec := [
   { id := 105, deck := .K, kind := .minorImprovement
     nameJa := "平地", nameEn := "Acreage"
@@ -99,7 +99,102 @@ def kMinorCards : List CardSpec := [
     cost := .supply { wood := 1 } },
   { id := 126, deck := .K, kind := .minorImprovement
     nameJa := "柄付き網", nameEn := "Landing Net"
-    cost := .supply { reed := 1 } }
+    cost := .supply { reed := 1 } },
+  { id := 127, deck := .K, kind := .minorImprovement
+    nameJa := "がらがら", nameEn := "Clapper"
+    cost := .supply { wood := 1 } },
+  { id := 128, deck := .K, kind := .minorImprovement
+    nameJa := "調理場", nameEn := "Cooking Hearth"
+    cost := .returnFireplace
+    basePoints := 1
+    hasBreadIcon := true
+    hasPanIcon := true
+    bakeSpec := some (none, 3)
+    cookRates := [(.vegetable, 3), (.sheep, 2), (.boar, 3), (.cattle, 4)] },
+  { id := 129, deck := .K, kind := .minorImprovement
+    nameJa := "穀物の束", nameEn := "Corn Sheaf"
+    cost := .free
+    passLeft := true },
+  { id := 130, deck := .K, kind := .minorImprovement
+    nameJa := "薬草畑", nameEn := "Herb Garden"
+    prereq := .vegFieldsAtLeast 1
+    cost := .free
+    basePoints := 1 },
+  { id := 131, deck := .K, kind := .minorImprovement
+    nameJa := "レンガ坑", nameEn := "Clay Pit"
+    prereq := .occupationsAtLeast 3
+    cost := .free
+    basePoints := 1 },
+  { id := 132, deck := .K, kind := .minorImprovement
+    nameJa := "レンガの家増築", nameEn := "Clay Hut Extension"
+    prereq := .houseTypeIs .clay
+    cost := .supply { clay := 4, reed := 1 }
+    passLeft := true },
+  { id := 133, deck := .K, kind := .minorImprovement
+    nameJa := "搾乳台", nameEn := "Milking Stool"
+    prereq := .occupationsAtLeast 2
+    cost := .supply { wood := 1 } },
+  { id := 134, deck := .K, kind := .minorImprovement
+    nameJa := "牛車", nameEn := "Ox Team"
+    prereq := .cattleAtLeast 2
+    cost := .supply { wood := 3 }
+    basePoints := 1 },
+  { id := 135, deck := .K, kind := .minorImprovement
+    nameJa := "ウマ", nameEn := "Horse"
+    cost := .free },
+  { id := 136, deck := .K, kind := .minorImprovement
+    nameJa := "柴屋根", nameEn := "Brushwood Roof"
+    prereq := .occupationsAtLeast 2
+    cost := .free },
+  { id := 137, deck := .K, kind := .minorImprovement
+    nameJa := "カブ畑", nameEn := "Turnip Field"
+    prereq := .occupationsAtLeast 3
+    cost := .free
+    basePoints := 1
+    initialVirtualFields := [{ seed := .vegetable, yieldAmount := 2, remaining := 0 }] },
+  { id := 138, deck := .K, kind := .minorImprovement
+    nameJa := "葦の家", nameEn := "Reed Hut"
+    cost := .supply { reed := 4, wood := 1 }
+    basePoints := 1 },
+  { id := 139, deck := .K, kind := .minorImprovement
+    nameJa := "寝室", nameEn := "Sleeping Corner"
+    prereq := .grainFieldsAtLeast 2
+    cost := .supply { wood := 1 }
+    basePoints := 1 },
+  { id := 140, deck := .K, kind := .minorImprovement
+    nameJa := "白鳥の湖", nameEn := "Swan Lake"
+    prereq := .occupationsAtLeast 4
+    cost := .free
+    basePoints := 2 },
+  { id := 141, deck := .K, kind := .minorImprovement
+    nameJa := "猪の飼育", nameEn := "Boar Breeding"
+    cost := .supply { food := 1 }
+    passLeft := true },
+  { id := 142, deck := .K, kind := .minorImprovement
+    nameJa := "石車", nameEn := "Stone Cart"
+    prereq := .occupationsAtLeast 2
+    cost := .supply { wood := 2 } },
+  { id := 143, deck := .K, kind := .minorImprovement
+    nameJa := "石の交換", nameEn := "Stone Exchange"
+    cost := .either (.supply { wood := 2 }) (.supply { clay := 2 })
+    passLeft := true },
+  { id := 144, deck := .K, kind := .minorImprovement
+    nameJa := "ヴィラ", nameEn := "Mansion"
+    cost := .supply { wood := 3, clay := 3, reed := 2, stone := 3 } },
+  { id := 145, deck := .K, kind := .minorImprovement
+    nameJa := "森の牧場", nameEn := "Forest Pasture"
+    prereq := .occupationsAtLeast 3
+    cost := .free
+    basePoints := 1 },
+  { id := 146, deck := .K, kind := .minorImprovement
+    nameJa := "織機", nameEn := "Loom"
+    prereq := .occupationsAtLeast 2
+    cost := .supply { wood := 2 }
+    basePoints := 1 },
+  { id := 339, deck := .K, kind := .minorImprovement
+    nameJa := "毛皮", nameEn := "Pelts"
+    prereq := .occupationsAtLeast 3
+    cost := .free }
 ]
 
 end Agricola
