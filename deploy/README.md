@@ -40,18 +40,28 @@ Cloud Run の実行サービスアカウントへ `roles/storage.objectViewer`�
 
 ## 4. Cloud Run デプロイ（`min-instances=0, max-instances=1`）
 
+Lean 4 コンパイル用に `e2-highcpu-8` で Cloud Build し、環境変数は JSON のカンマやメールアドレスの `@` による区切り衝突を避けるため `--env-vars-file`（Git 管理外の YAML）で渡します。
+
 ```bash
-gcloud run deploy agricola-pwa \
-  --source . \
+gcloud builds submit . \
+  --project <PROJECT_ID> \
   --region asia-northeast1 \
+  --machine-type e2-highcpu-8 \
+  --timeout 20m \
+  --tag asia-northeast1-docker.pkg.dev/<PROJECT_ID>/agricola/pwa:latest
+
+gcloud run deploy agricola-pwa \
+  --project <PROJECT_ID> \
+  --region asia-northeast1 \
+  --image asia-northeast1-docker.pkg.dev/<PROJECT_ID>/agricola/pwa:latest \
   --allow-unauthenticated \
+  --service-account agricola-run-sa@<PROJECT_ID>.iam.gserviceaccount.com \
   --min-instances 0 \
   --max-instances 1 \
   --memory 512Mi \
   --cpu 1 \
   --timeout 60 \
-  --set-env-vars "AUTH_MODE=firebase,STORAGE_MODE=firestore,HOST_ALLOWED_EMAILS=<HOST_EMAIL>,GCS_CARD_DATA_URI=gs://<PRIVATE_BUCKET>/eik_cards.json" \
-  --set-env-vars "FIREBASE_WEB_CONFIG_JSON={\"apiKey\":\"...\",\"authDomain\":\"...\",\"projectId\":\"...\",\"appId\":\"...\"}"
+  --env-vars-file /path/to/cloudrun_env.yaml
 ```
 
 ※ デプロイ後に表示された `https://<SERVICE>.run.app` を Firebase Console → Authentication → Settings → **承認済みドメイン** に追加する（ホストの Google ログインに必須）。
