@@ -196,6 +196,8 @@ structure CapacityModifiers where
   shepherdPipeActive  : Bool := false -- 角笛(No.29): 羊牧場+2頭、柵なし厩で羊2頭可
   smallholderActive   : Bool := false -- 小農夫(No.286): 容量2の牧場が容量3になる
   drinkingTroughCount : Nat := 0      -- 水飲み場(No.59): 各牧場の収容頭数+2
+  stablemasterActive  : Bool := false -- 厩作り(No.208): 柵なし厩1棟を同種3頭枠に拡張
+  animalKeeperActive  : Bool := false -- 家畜守(No.216): 牧場内で異種家畜の混在収容可
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 各牧場に3種類の家畜を割り当てる全パターンを生成する -/

@@ -69,6 +69,8 @@ structure CostPayment where
   returnedMajor : Option MajorImprovementId := none
   /-- 破棄する進歩（聖マリア像など）の指定 -/
   sacrificed    : List EquipmentRef := []
+  /-- 任意資材1つ割引時の指定資材（パン焼き桶 No.15 等） -/
+  discountRes   : Option Resource := none
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- カード上の仮想畑スロット（マメ畑・レタス畑・カブ畑・雑木林・林務官・平地など） -/
@@ -100,12 +102,15 @@ structure CardSpec where
   basePoints           : Int := 0
   passLeft             : Bool := false
   hasBreadIcon         : Bool := false
+  hasPanIcon           : Bool := false
+  isOven               : Bool := false
   bakeSpec             : Option (Option Nat × Nat) := none
   cookRates            : List (CookItem × Nat) := []
   harvestWorkshop      : Option (Resource × Nat) := none
   createsActionSpace   : Bool := false
   initialVirtualFields : List VirtualFieldSlot := []
   initialResourceStack : List Resource := []
+  initialCounters      : List (String × Nat) := []
   deriving Repr, BEq, Inhabited
 
 end Agricola

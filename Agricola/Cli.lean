@@ -37,7 +37,9 @@ structure PublicPlayerView where
   majors              : List MajorImprovementId
   scheduledFood       : List (Nat × Nat)
   scheduledResources  : List (Nat × Resource × Nat)
+  scheduledAnimals    : List (Nat × Animal × Nat)
   usedWorkshops       : List MajorImprovementId
+  usedHarvestCards    : List CardId
   playedOccupations   : List CardId
   playedMinors        : List CardId
   cardStates          : List CardRuntimeState
@@ -77,7 +79,7 @@ structure PrivateHandView where
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- `PlayerState` から描画用 `PlayerView` を構築する -/
-def mkPlayerView (p : PlayerState) : PlayerView :=
+def mkPlayerView (p : PlayerState) (_allPlayers : Array PlayerState := #[p]) : PlayerView :=
   let summary := p.scoreSummary
   { state        := p
     pastures     := p.farm.pastures
@@ -88,10 +90,10 @@ def mkPlayerView (p : PlayerState) : PlayerView :=
 
 /-- `GameState` から描画用 `GameView` を構築する -/
 def mkGameView (st : GameState) : GameView :=
-  { state := st, playerViews := st.players.map mkPlayerView }
+  { state := st, playerViews := st.players.map (fun p => mkPlayerView p st.players) }
 
 /-- `PlayerState` から非公開情報をマスクした `PublicPlayerView` を構築する -/
-def mkPublicPlayerView (p : PlayerState) : PublicPlayerView :=
+def mkPublicPlayerView (p : PlayerState) (_allPlayers : Array PlayerState := #[p]) : PublicPlayerView :=
   let summary := p.scoreSummary
   { id                  := p.id
     supply              := p.supply
@@ -107,7 +109,9 @@ def mkPublicPlayerView (p : PlayerState) : PublicPlayerView :=
     majors              := p.majors
     scheduledFood       := p.scheduledFood
     scheduledResources  := p.scheduledResources
+    scheduledAnimals    := p.scheduledAnimals
     usedWorkshops       := p.usedWorkshops
+    usedHarvestCards    := p.usedHarvestCards
     playedOccupations   := p.playedOccupations
     playedMinors        := p.playedMinors
     cardStates          := p.cardStates
@@ -135,7 +139,7 @@ def mkPublicGameView (st : GameState) : PublicGameView :=
     spaces          := st.spaces
     roundDeck       := st.roundDeck
     availableMajors := st.availableMajors
-    playerViews     := st.players.map mkPublicPlayerView }
+    playerViews     := st.players.map (fun p => mkPublicPlayerView p st.players) }
 
 /-- 5人それぞれの本人限定手札ビューを構築する -/
 def mkPrivateHands (st : GameState) : Array PrivateHandView :=
