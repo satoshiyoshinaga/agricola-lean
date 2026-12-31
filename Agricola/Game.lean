@@ -3089,6 +3089,16 @@ private def draftPickAction (st : GameState) (pickRound : Nat) (player : PlayerI
         draftPicked    := false }
     if rotated.all (fun tp => tp.draftOccPack.isEmpty && tp.draftMinorPack.isEmpty) then
       pure { st with players := rotated, phase := .work st.startPlayer }
+    else if rotated.all (fun tp => tp.draftOccPack.length == 1 && tp.draftMinorPack.length == 1) then
+      -- 残り1枚ずつになった最終巡は自動で手札に確定してラウンド1へ進む
+      let autoDone := rotated.map fun tp =>
+        { tp with
+          handOccupations := tp.draftOccPack ++ tp.handOccupations
+          handMinors      := tp.draftMinorPack ++ tp.handMinors
+          draftOccPack    := []
+          draftMinorPack  := []
+          draftPicked     := false }
+      pure { st with players := autoDone, phase := .work st.startPlayer }
     else
       pure { st with players := rotated, phase := .draft (pickRound + 1) }
   else

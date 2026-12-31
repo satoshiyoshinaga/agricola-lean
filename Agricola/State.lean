@@ -301,6 +301,8 @@ structure GameState where
   tasterReturnToStart   : Bool := false
   fenceBuilderMarks     : List (PlayerId × ActionSpaceId) := []
   minorDrawPile         : List CardId := []
+  /-- 席順（seat 0..4 に座る元参加者インデックス 0..4；seat 0 がスタートプレイヤー） -/
+  seatOrder             : Array Nat := #[0, 1, 2, 3, 4]
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 累積仕様に従ってスペースを補充する -/
@@ -344,10 +346,12 @@ def GameState.init5pWithCards (occPool minorPool : List CardId) (seed : Nat)
     (useDraft : Bool := true) : GameState :=
   let deck := shuffleRoundDeck seed
   let base := GameState.init5p deck
+  let (seatList, _) := shuffleList ([0, 1, 2, 3, 4] : List Nat) (nextRand (seed + 53))
   let (occShuf, rng1) := shuffleList occPool (nextRand (seed + 101))
   let (minorShuf, _) := shuffleList minorPool rng1
   let perOcc := Nat.min 7 (occShuf.length / 5)
   let perMinor := Nat.min 7 (minorShuf.length / 5)
+  let minorPile := minorShuf.drop (5 * perMinor)
   let players' := base.players.map fun p =>
     let occHand := (occShuf.drop (p.id.val * perOcc)).take perOcc
     let minHand := (minorShuf.drop (p.id.val * perMinor)).take perMinor
@@ -356,7 +360,7 @@ def GameState.init5pWithCards (occPool minorPool : List CardId) (seed : Nat)
     else
       { p with handOccupations := occHand, handMinors := minHand }
   let startPhase := if useDraft && (perOcc > 0 || perMinor > 0) then .draft 1 else .work base.startPlayer
-  { base with players := players', phase := startPhase }
+  { base with players := players', phase := startPhase, minorDrawPile := minorPile, seatOrder := seatList.toArray }
 
 /-- いつでも食料変換オプション -/
 inductive FoodConversion where

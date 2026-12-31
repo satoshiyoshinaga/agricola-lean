@@ -64,6 +64,7 @@ structure PublicGameView where
   spaces          : Array SpaceState
   roundDeck       : Array ActionSpaceId
   availableMajors : List MajorImprovementId
+  seatOrder       : Array Nat := #[0, 1, 2, 3, 4]
   playerViews     : Array PublicPlayerView
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
@@ -139,6 +140,7 @@ def mkPublicGameView (st : GameState) : PublicGameView :=
     spaces          := st.spaces
     roundDeck       := st.roundDeck
     availableMajors := st.availableMajors
+    seatOrder       := st.seatOrder
     playerViews     := st.players.map (fun p => mkPublicPlayerView p st.players) }
 
 /-- 5人それぞれの本人限定手札ビューを構築する -/

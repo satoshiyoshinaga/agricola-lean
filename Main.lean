@@ -3,12 +3,13 @@ import Agricola
 open Agricola
 
 private def usageText : String :=
-  "Usage: agricola [init [seed] | rpc | stdio | --help]\n\n" ++
+  "Usage: agricola [init [seed] [--draft] | rpc | stdio | --help]\n\n" ++
   "Commands:\n" ++
-  "  init [seed]   Output initial 5-player GameState JSON (optionally stage-shuffled by seed)\n" ++
-  "  rpc           Read one JSON request from stdin and write one JSON response line to stdout\n" ++
-  "  stdio         Long-running JSONL loop: one request per line, flushed response per line\n" ++
-  "  --help, -h    Show this help message"
+  "  init [seed]           Output initial 5-player GameState JSON (optionally stage-shuffled by seed)\n" ++
+  "  init --draft [seed]   Output initial 5-player GameState JSON with random seating and 7-card draft\n" ++
+  "  rpc                   Read one JSON request from stdin and write one JSON response line to stdout\n" ++
+  "  stdio                 Long-running JSONL loop: one request per line, flushed response per line\n" ++
+  "  --help, -h            Show this help message"
 
 private partial def readAllStdin (stdin : IO.FS.Stream) (acc : String := "") : IO String := do
   let line ← stdin.getLine
@@ -36,6 +37,17 @@ def main (args : List String) : IO UInt32 := do
   | ["init"] =>
     IO.println (initResponseJson none)
     return 0
+  | ["init", "--draft"] =>
+    IO.println (initResponseJson none true true)
+    return 0
+  | ["init", "--draft", seedStr] | ["init", seedStr, "--draft"] =>
+    match seedStr.toNat? with
+    | some seed =>
+      IO.println (initResponseJson (some seed) true true)
+      return 0
+    | none =>
+      IO.eprintln s!"invalid seed: {seedStr} (expected natural number)"
+      return 1
   | ["init", seedStr] =>
     match seedStr.toNat? with
     | some seed =>

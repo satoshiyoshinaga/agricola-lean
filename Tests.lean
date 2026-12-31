@@ -320,14 +320,11 @@ private def testCardDslHooksAndDraft (ctx : TestCtx) : IO Unit := do
   let pick1 := [p0, p1, p2, p3, p4].map fun pid =>
     let pl := d0.players[pid.val]!
     .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
-  let some d1 ← assertOk ctx "draft round 1" (runActions d0 pick1) | return
-  assertEq ctx "draft round 2" d1.phase (.draft 2)
-  let pick2 := [p0, p1, p2, p3, p4].map fun pid =>
-    let pl := d1.players[pid.val]!
-    .draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
-  let some dDone ← assertOk ctx "draft round 2 finishes" (runActions d1 pick2) | return
+  let some dDone ← assertOk ctx "draft round 1 auto-completes last card" (runActions d0 pick1) | return
   assertEq ctx "post-draft phase work 0" dDone.phase (.work p0)
   assertEq ctx "post-draft P0 occ count" dDone.players[0]!.handOccupations.length 2
+  assertEq ctx "post-draft P0 minor count" dDone.players[0]!.handMinors.length 2
+  assertEq ctx "post-draft draft packs empty" (dDone.players.all fun p => p.draftOccPack.isEmpty && p.draftMinorPack.isEmpty) true
 
   -- Card prereq failure: Quarry (54) requires 2 occupations
   let base := GameState.init5p
@@ -3407,6 +3404,54 @@ private def testKDeckAndFullEIKIntegrity (ctx : TestCtx) : IO Unit := do
   for cid in expectedKOccs do
     assertTrue ctx s!"K occ {cid} registered" (kOccupationCards.any (·.id == cid))
 
+private def testFull7CardDraftInit (ctx : TestCtx) : IO Unit := do
+  let st0 := GameState.init5pWithCards sampleOccupationIds sampleMinorIds 42 true
+  let stAlt := GameState.init5pWithCards sampleOccupationIds sampleMinorIds 99 true
+  assertEq ctx "7-draft starts in phase draft 1" st0.phase (.draft 1)
+  -- Random seating is a permutation of 0..4 and depends on seed
+  assertEq ctx "seatOrder length is 5" st0.seatOrder.size 5
+  assertTrue ctx "seatOrder has no duplicates" (!hasDuplicates st0.seatOrder.toList)
+  assertTrue ctx "seatOrder contains 0..4" (([0, 1, 2, 3, 4] : List Nat).all st0.seatOrder.contains)
+  assertTrue ctx "seatOrder varies across seeds" (st0.seatOrder != #[0, 1, 2, 3, 4] || stAlt.seatOrder != #[0, 1, 2, 3, 4])
+  -- Initial deal: 7+7 per player, leftover minors placed in minorDrawPile
+  assertTrue ctx "all players dealt 7 occ + 7 minor draft packs"
+    (st0.players.all fun p => p.draftOccPack.length == 7 && p.draftMinorPack.length == 7 && p.handOccupations.isEmpty && p.handMinors.isEmpty)
+  let dealtMinors := st0.players.toList.foldl (fun acc p => acc ++ p.draftMinorPack) []
+  assertEq ctx "minorDrawPile holds remaining minors" st0.minorDrawPile.length (sampleMinorIds.length - 35)
+  assertTrue ctx "minorDrawPile has zero overlap with dealt minors"
+    (dealtMinors.all fun cid => !st0.minorDrawPile.contains cid)
+  -- Run 6 draft rounds; round 6 auto-claims the 7th card and enters work p0
+  let mut cur := st0
+  for r in [1, 2, 3, 4, 5, 6] do
+    assertEq ctx s!"draft at round {r}" cur.phase (.draft r)
+    let picks := [p0, p1, p2, p3, p4].map fun pid =>
+      let pl := cur.players[pid.val]!
+      Action.draftPick pid pl.draftOccPack.head! pl.draftMinorPack.head!
+    let some nxt ← assertOk ctx s!"draft round {r} picks" (runActions cur picks) | return
+    cur := nxt
+  assertEq ctx "after round 6 enters work p0" cur.phase (.work p0)
+  assertTrue ctx "all players hold 7 occ + 7 minor with empty packs"
+    (cur.players.all fun p =>
+      p.handOccupations.length == 7 && p.handMinors.length == 7 &&
+      p.draftOccPack.isEmpty && p.draftMinorPack.isEmpty && !p.draftPicked)
+  let allOccs := cur.players.toList.foldl (fun acc p => acc ++ p.handOccupations) []
+  let allMins := cur.players.toList.foldl (fun acc p => acc ++ p.handMinors) []
+  assertEq ctx "35 total drafted occs" allOccs.length 35
+  assertEq ctx "35 total drafted minors" allMins.length 35
+  assertTrue ctx "all 35 drafted occs unique" (!hasDuplicates allOccs)
+  assertTrue ctx "all 35 drafted minors unique" (!hasDuplicates allMins)
+  -- Verify RPC init with draft returns seatOrder & masked publicView + full privateHands
+  let respStr := handleJsonRequest "{\"cmd\":\"init\",\"seed\":42,\"withSampleCards\":true,\"useDraft\":true}"
+  let some respJ ← assertOk ctx "parse draft init RPC json" (Json.parse respStr) | return
+  let some okVal ← assertOk ctx "draft init RPC ok" (respJ.getObjValAs? Bool "ok") | return
+  assertTrue ctx "draft init RPC ok=true" okVal
+  let some pubV ← assertOk ctx "decode draft publicView" (respJ.getObjValAs? PublicGameView "publicView") | return
+  assertEq ctx "publicView seatOrder matches" pubV.seatOrder st0.seatOrder
+  let some privHs ← assertOk ctx "decode draft privateHands" (respJ.getObjValAs? (Array PrivateHandView) "privateHands") | return
+  assertEq ctx "privateHands size 5" privHs.size 5
+  assertTrue ctx "privateHands contain 7+7 draft cards"
+    (privHs.all fun h => h.draftOccPack.length == 7 && h.draftMinorPack.length == 7)
+
 private def testEDeckRegistryIntegrity (ctx : TestCtx) : IO Unit := do
   assertEq ctx "E minors count is 53" eMinorCards.length 53
   assertEq ctx "E occupations count is 73" eOccupationCards.length 73
@@ -3451,6 +3496,7 @@ def main : IO UInt32 := do
   testKOccupationsBatch2 ctx
   testKOccupationsBatch3 ctx
   testKDeckAndFullEIKIntegrity ctx
+  testFull7CardDraftInit ctx
   testEDeckRegistryIntegrity ctx
   testJsonRpcAndPrivacy ctx
   testFull14RoundSimulation ctx
