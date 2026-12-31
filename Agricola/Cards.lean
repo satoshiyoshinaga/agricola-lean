@@ -3,12 +3,14 @@ import Agricola.Cards.EMinors
 import Agricola.Cards.EOccupations
 import Agricola.Cards.IMinors
 import Agricola.Cards.IOccupations
+import Agricola.Cards.KMinors
+import Agricola.Cards.KOccupations
 
 namespace Agricola
 
 /-- 登録済み全カード仕様一覧 -/
 def registeredCards : List CardSpec :=
-  eMinorCards ++ eOccupationCards ++ iMinorCards ++ iOccupationCards
+  eMinorCards ++ eOccupationCards ++ iMinorCards ++ iOccupationCards ++ kMinorCards ++ kOccupationCards
 
 /-- 後方互換用の代表カードプール（ID 重複なし） -/
 def sampleCardPool : List CardSpec :=
