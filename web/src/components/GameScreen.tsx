@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ALL_MAJORS,
-  ANIMAL_JA,
   HARVEST_ROUNDS,
   HOUSE_JA,
   MAJOR_META,
@@ -15,10 +14,12 @@ import {
   scoreRoom,
   scoreVeg,
   type ActionSpaceId,
+  type Animal,
+  type CardAbilityArg,
   type CardCatalogEntry,
   type ChoiceOption,
-  type CookItem,
   type FoodConversion,
+  type HarvestCardArg,
   type MajorImprovementId,
   type PendingPrompt,
   type PlacementOption,
@@ -26,7 +27,9 @@ import {
   type SpaceState,
 } from "../types/agricola";
 import { ActionSheet } from "./ActionSheet";
+import { CardAbilitiesPanel } from "./CardAbilitiesPanel";
 import { CardItem } from "./CardItem";
+import { CardRuntimePanel } from "./CardRuntimePanel";
 import { ChoiceSheet } from "./ChoiceSheet";
 import { FarmGrid } from "./FarmGrid";
 import { HarvestModal } from "./HarvestModal";
@@ -38,7 +41,10 @@ interface GameScreenProps {
   onPlaceWorker: (space: ActionSpaceId, opt: PlacementOption) => void;
   onResolveChoice: (choice: ChoiceOption) => void;
   onConvertToFood: (conv: FoodConversion, count: number) => void;
-  onUseWorkshop: (ws: MajorImprovementId) => void;
+  onReleaseAnimal: (anim: Animal, count: number) => void;
+  onUseCardAbility: (cardId: number, arg: CardAbilityArg) => void;
+  onUseHarvestCard: (cardId: number, arg: HarvestCardArg) => void;
+  onUseWorkshop: (ws: MajorImprovementId, planeExtraWood: boolean) => void;
   onConfirmFeeding: () => void;
   onSwitchSeat: (seat: number) => void;
   onOpenShare: () => void;
@@ -63,6 +69,9 @@ export function GameScreen({
   onPlaceWorker,
   onResolveChoice,
   onConvertToFood,
+  onReleaseAnimal,
+  onUseCardAbility,
+  onUseHarvestCard,
   onUseWorkshop,
   onConfirmFeeding,
   onSwitchSeat,
@@ -111,8 +120,6 @@ export function GameScreen({
   const inspected = players[inspectedSeat] ?? players[0];
   const mySum = me.scoreSummary;
 
-  const cookMajors = me.majors.filter((m) => MAJOR_META[m].cookRates);
-
   function renderSpaceGroup(title: string, list: SpaceState[]) {
     if (list.length === 0) return null;
     return (
@@ -122,7 +129,9 @@ export function GameScreen({
           {list.map((sp) => {
             const meta = getSpaceMeta(sp.id);
             const occupied = sp.occupants.length > 0;
-            const occNames = sp.occupants.map((o) => `席${o + 1}(${room.seatNames[o] ?? ""})`).join(", ");
+            const occNames = sp.occupants
+              .map((o) => `席${o + 1}(${room.seatNames[o] ?? ""})`)
+              .join(", ");
             return (
               <button
                 key={spaceKey(sp.id)}
@@ -155,8 +164,19 @@ export function GameScreen({
   }
 
   const rankings = [...players]
-    .map((p, idx) => ({ idx, name: room.seatNames[idx], score: p.totalScore, house: p.farm.houseType, fam: p.familyMembers }))
+    .map((p, idx) => ({
+      idx,
+      name: room.seatNames[idx],
+      score: p.totalScore,
+      house: p.farm.houseType,
+      fam: p.familyMembers,
+    }))
     .sort((a, b) => b.score - a.score);
+
+  const switchTab = (next: "board" | "farm" | "hand" | "others") => {
+    setTab(next);
+    window.scrollTo(0, 0);
+  };
 
   return (
     <>
@@ -309,53 +329,65 @@ export function GameScreen({
                 </strong>
               </div>
             </div>
+
+            {(me.livestock.sheep > 0 || me.livestock.boar > 0 || me.livestock.cattle > 0) && (
+              <div className="panel" style={{ marginTop: 10 }}>
+                <div className="panel-title">家畜を逃がす</div>
+                <div className="chip-list">
+                  {me.livestock.sheep > 0 && (
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={submitting}
+                      onClick={() => onReleaseAnimal("sheep", 1)}
+                    >
+                      羊 -1（残{me.livestock.sheep}）
+                    </button>
+                  )}
+                  {me.livestock.boar > 0 && (
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={submitting}
+                      onClick={() => onReleaseAnimal("boar", 1)}
+                    >
+                      猪 -1（残{me.livestock.boar}）
+                    </button>
+                  )}
+                  {me.livestock.cattle > 0 && (
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={submitting}
+                      onClick={() => onReleaseAnimal("cattle", 1)}
+                    >
+                      牛 -1（残{me.livestock.cattle}）
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div style={{ marginTop: 10 }}>
+              <CardRuntimePanel player={me} cardsById={cardsById} />
+            </div>
           </>
         )}
 
         {tab === "hand" && (
           <>
-            <div className="section-label">いつでも食料変換</div>
-            <div className="card-list">
-              <button
-                type="button"
-                className="conv-btn"
-                disabled={submitting || me.supply.grain < 1}
-                onClick={() => onConvertToFood("rawGrain", 1)}
-              >
-                <span>小麦1 → 食料1</span>
-                <span className="muted small mono">残 {me.supply.grain}</span>
-              </button>
-              <button
-                type="button"
-                className="conv-btn"
-                disabled={submitting || me.supply.vegetable < 1}
-                onClick={() => onConvertToFood("rawVegetable", 1)}
-              >
-                <span>野菜1 → 食料1</span>
-                <span className="muted small mono">残 {me.supply.vegetable}</span>
-              </button>
-              {cookMajors.map((imp) => {
-                const rates = MAJOR_META[imp].cookRates!;
-                return (["vegetable", "sheep", "boar", "cattle"] as CookItem[]).map((item) => {
-                  const rate = rates[item];
-                  if (!rate) return null;
-                  const stock = item === "vegetable" ? me.supply.vegetable : me.livestock[item];
-                  return (
-                    <button
-                      key={`${imp}-${item}`}
-                      type="button"
-                      className="conv-btn"
-                      disabled={submitting || stock < 1}
-                      onClick={() => onConvertToFood({ cook: { imp, item } }, 1)}
-                    >
-                      <span>
-                        {MAJOR_META[imp].nameJa}: {item === "vegetable" ? "野菜" : ANIMAL_JA[item]}1 → 食料{rate}
-                      </span>
-                      <span className="muted small mono">残 {stock}</span>
-                    </button>
-                  );
-                });
-              })}
+            <CardAbilitiesPanel
+              me={me}
+              pub={pub}
+              cardsById={cardsById}
+              phaseKind={room.phaseKind}
+              submitting={submitting}
+              onConvertToFood={onConvertToFood}
+              onUseCardAbility={onUseCardAbility}
+            />
+
+            <div style={{ marginTop: 10 }}>
+              <CardRuntimePanel player={me} cardsById={cardsById} />
             </div>
 
             <div className="section-label">大進歩（在庫 {pub.availableMajors.length}/10）</div>
@@ -383,9 +415,7 @@ export function GameScreen({
 
             {room.withCards && (
               <>
-                <div className="section-label">
-                  手札の職業（{myHand.handOccupations.length}）
-                </div>
+                <div className="section-label">手札の職業（{myHand.handOccupations.length}）</div>
                 {myHand.handOccupations.length === 0 ? (
                   <div className="empty-state">なし</div>
                 ) : (
@@ -396,9 +426,7 @@ export function GameScreen({
                   </div>
                 )}
 
-                <div className="section-label">
-                  手札の小さい進歩（{myHand.handMinors.length}）
-                </div>
+                <div className="section-label">手札の小さい進歩（{myHand.handMinors.length}）</div>
                 {myHand.handMinors.length === 0 ? (
                   <div className="empty-state">なし</div>
                 ) : (
@@ -513,6 +541,9 @@ export function GameScreen({
                     <span className="muted xsmall">プレイ済み進歩・職業なし</span>
                   )}
               </div>
+              <div style={{ marginTop: 8 }}>
+                <CardRuntimePanel player={inspected} cardsById={cardsById} compact />
+              </div>
             </div>
 
             <div className="panel">
@@ -546,40 +577,28 @@ export function GameScreen({
           <button
             type="button"
             className={`nav-btn ${tab === "board" ? "active" : ""}`}
-            onClick={() => {
-              setTab("board");
-              window.scrollTo(0, 0);
-            }}
+            onClick={() => switchTab("board")}
           >
             ボード
           </button>
           <button
             type="button"
             className={`nav-btn ${tab === "farm" ? "active" : ""}`}
-            onClick={() => {
-              setTab("farm");
-              window.scrollTo(0, 0);
-            }}
+            onClick={() => switchTab("farm")}
           >
             農場
           </button>
           <button
             type="button"
             className={`nav-btn ${tab === "hand" ? "active" : ""}`}
-            onClick={() => {
-              setTab("hand");
-              window.scrollTo(0, 0);
-            }}
+            onClick={() => switchTab("hand")}
           >
             手札・進歩
           </button>
           <button
             type="button"
             className={`nav-btn ${tab === "others" ? "active" : ""}`}
-            onClick={() => {
-              setTab("others");
-              window.scrollTo(0, 0);
-            }}
+            onClick={() => switchTab("others")}
           >
             他家・点
           </button>
@@ -606,6 +625,7 @@ export function GameScreen({
       {room.phaseKind === "awaitingChoice" && myHand.activePrompt && (
         <ChoiceSheet
           prompt={myHand.activePrompt}
+          me={me}
           cardsById={cardsById}
           submitting={submitting}
           onResolve={onResolveChoice}
@@ -615,12 +635,16 @@ export function GameScreen({
       {room.phaseKind === "harvestFeeding" && (
         <HarvestModal
           me={me}
+          pub={pub}
+          seatNames={room.seatNames}
+          cardsById={cardsById}
           round={pub.round}
           isMyTurn={isMyTurn}
           activeName={room.seatNames[activeSeat ?? 0]}
           submitting={submitting}
           onConvert={onConvertToFood}
           onWorkshop={onUseWorkshop}
+          onHarvestCard={onUseHarvestCard}
           onConfirm={onConfirmFeeding}
         />
       )}

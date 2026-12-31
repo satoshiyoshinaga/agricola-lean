@@ -126,6 +126,20 @@ export interface SpaceState {
   bonusWood: number;
 }
 
+export interface VirtualFieldSlot {
+  seed: Resource;
+  yieldAmount: number;
+  remaining: number;
+}
+
+export interface CardRuntimeState {
+  cardId: number;
+  resourceStack: Resource[];
+  counters: [string, number][];
+  virtualFields: VirtualFieldSlot[];
+  usedOnce: boolean;
+}
+
 export interface CardCatalogEntry {
   id: number;
   deck: DeckId;
@@ -138,6 +152,11 @@ export interface CardCatalogEntry {
   hasBreadIcon: boolean;
   hasPanIcon: boolean;
   isOven: boolean;
+  bakeSpec?: [number | null, number] | null;
+  cookRates?: [CookItem, number][];
+  hasEitherCost?: boolean;
+  returnMajorKind?: string | null;
+  sacrificeCount?: number;
   prerequisite?: string | null;
   cost?: string | null;
   description?: string | null;
@@ -173,6 +192,7 @@ export interface PublicPlayerView {
   usedHarvestCards: number[];
   playedOccupations: number[];
   playedMinors: number[];
+  cardStates: CardRuntimeState[];
   bonusPointsEarned: number;
   handOccupationCount: number;
   handMinorCount: number;
@@ -332,12 +352,39 @@ export type FoodConversion =
   | { butcher: { item: CookItem } }
   | { tinsmithClay: { wellPair: boolean } };
 
+export type CardAbilityArg =
+  | { trowelRenovate: { clayForReed: number } }
+  | { freeBuildRoom: { coord: Coord } }
+  | { dockWorkerTrade: { fromRes: Resource; toRes: Resource } }
+  | "grocerBuy"
+  | { clayFirer: { bulk: boolean } }
+  | { claySellerRes: { res: Resource } }
+  | { claySellerAnimal: { anim: Animal } }
+  | "activateLasso"
+  | "cornProfiteer"
+  | { placePeltsFood: { count: number } }
+  | { placeBasinWood: { count: number } }
+  | "sheepFarmerTrade"
+  | { stoneBreakerRenovate: { clayForReed: number } };
+
+export type HarvestCardArg =
+  | "none"
+  | { feedPellets: { anim: Animal } }
+  | { bakerBake: { bakes: [EquipmentRef, number][] } }
+  | { handMill: { grainCount: number } }
+  | { cornStorehouse: { coords: Coord[] } }
+  | { harvestHelper: { target: number; coord: Coord } }
+  | { cabinetmaker: { planeExtraWood: boolean } }
+  | { sawmill: { planeExtraWood: boolean } };
+
 export type GameAction =
   | { draftPick: { player: number; occupation: number; minor: number } }
   | { placeWorker: { player: number; space: ActionSpaceId; opt: PlacementOption } }
   | { resolveChoice: { player: number; choice: ChoiceOption } }
   | { convertToFood: { player: number; conv: FoodConversion; count: number } }
   | { releaseAnimal: { player: number; anim: Animal; count: number } }
+  | { useCardAbility: { player: number; cardId: number; arg: CardAbilityArg } }
+  | { useHarvestCard: { player: number; cardId: number; arg: HarvestCardArg } }
   | { useWorkshopHarvest: { player: number; workshop: MajorImprovementId; planeExtraWood: boolean } }
   | { confirmFeeding: { player: number } };
 
@@ -591,3 +638,56 @@ export const scoreBoar = (n: number) => (n === 0 ? -1 : n <= 2 ? 1 : n <= 4 ? 2 
 export const scoreCattle = (n: number) => (n === 0 ? -1 : n === 1 ? 1 : n <= 3 ? 2 : n <= 5 ? 3 : 4);
 export const scoreRoom = (ht: HouseType, rooms: number) =>
   ht === "wood" ? 0 : ht === "clay" ? rooms : rooms * 2;
+
+export function hasCard(p: PublicPlayerView, cid: number): boolean {
+  return p.playedOccupations.includes(cid) || p.playedMinors.includes(cid);
+}
+
+export function getCardRuntime(p: PublicPlayerView, cid: number): CardRuntimeState | undefined {
+  return (p.cardStates ?? []).find((cs) => cs.cardId === cid);
+}
+
+export function getCardCounter(p: PublicPlayerView, cid: number, key: string): number {
+  const cs = getCardRuntime(p, cid);
+  if (!cs) return 0;
+  const hit = cs.counters.find(([k]) => k === key);
+  return hit ? hit[1] : 0;
+}
+
+export function isWellBuilt(pub: PublicGameView): boolean {
+  return (
+    !pub.availableMajors.includes("well") ||
+    pub.playerViews.some((pl) => pl.majors.includes("well") || hasCard(pl, 66))
+  );
+}
+
+export function ownsOven(p: PublicPlayerView, cardsById: Map<number, CardCatalogEntry>): boolean {
+  return (
+    p.majors.some((m) => !!MAJOR_META[m].isOven) ||
+    p.playedMinors.some((cid) => !!cardsById.get(cid)?.isOven)
+  );
+}
+
+export const PLOW_CARD_IDS = [61, 62, 63, 68, 115, 119, 195];
+
+export const COUNTER_LABEL_JA: Record<string, string> = {
+  boarCount: "猪調理数",
+  boarSlots: "置ける木枠",
+  woodStored: "積んだ木",
+  tannerBoar: "鞣した猪",
+  tannerCattle: "鞣した牛",
+  peltsAvailable: "毛皮枠",
+  peltsFood: "積んだ飯",
+  white: "白(羊)",
+  black: "黒(猪)",
+  brown: "茶(牛)",
+  lettuceReady: "レタス可",
+  freePastureStable: "無料厩枠",
+  acrobatReady: "曲芸移動可",
+  countrymanReady: "営農移動可",
+  netFishReady: "網漁待機",
+  triggerR11: "R11増築",
+  skipNextHarvest: "次収穫休",
+  skippingThisHarvest: "収穫休中",
+  fencedOnce: "初回柵済",
+};

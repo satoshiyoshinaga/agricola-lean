@@ -225,9 +225,18 @@ export function App() {
           onConvertToFood={(conv, count) =>
             dispatchAction({ convertToFood: { player: seat, conv, count } })
           }
-          onUseWorkshop={(workshop) =>
+          onReleaseAnimal={(anim, count) =>
+            dispatchAction({ releaseAnimal: { player: seat, anim, count } })
+          }
+          onUseCardAbility={(cardId, arg) =>
+            dispatchAction({ useCardAbility: { player: seat, cardId, arg } })
+          }
+          onUseHarvestCard={(cardId, arg) =>
+            dispatchAction({ useHarvestCard: { player: seat, cardId, arg } })
+          }
+          onUseWorkshop={(workshop, planeExtraWood) =>
             dispatchAction({
-              useWorkshopHarvest: { player: seat, workshop, planeExtraWood: false },
+              useWorkshopHarvest: { player: seat, workshop, planeExtraWood },
             })
           }
           onConfirmFeeding={() => dispatchAction({ confirmFeeding: { player: seat } })}

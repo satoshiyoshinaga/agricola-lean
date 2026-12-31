@@ -526,6 +526,10 @@ private def testJsonRpcAndPrivacy (ctx : TestCtx) : IO Unit := do
   assertEq ctx "cards cmd ok" cardsOk true
   let some cardsArr ← assertOk ctx "decode cards catalog" (cardsJ.getObjValAs? (Array CardCatalogEntry) "cards") | return
   assertEq ctx "cards catalog count is 308" cardsArr.size 308
+  -- Verify structural metadata (e.g., No.14 Baker's Oven returns oven and has bakeSpec)
+  let c14 := cardsArr.find? (·.id == 14)
+  assertEq ctx "card 14 returnMajorKind=oven" (c14.bind (·.returnMajorKind)) (some "oven")
+  assertTrue ctx "card 14 has bakeSpec" (c14.any (fun s => s.bakeSpec.isSome))
 
 private def firstEmptyField (f : Farm) : Option Coord :=
   allCoords.find? fun c => match (f.getCell c).tile with | .field none => true | _ => false

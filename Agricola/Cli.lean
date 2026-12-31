@@ -158,35 +158,65 @@ def mkPrivateHands (st : GameState) : Array PrivateHandView :=
       draftPicked     := p.draftPicked
       activePrompt    := promptOpt }
 
+private def costHasEither : CardCost → Bool
+  | .either .. => true
+  | .both a b  => costHasEither a || costHasEither b
+  | _          => false
+
+private def costReturnMajorKind : CardCost → Option String
+  | .returnFireplace     => some "fireplace"
+  | .returnCookingHearth => some "cookingHearth"
+  | .returnOven          => some "oven"
+  | .returnMajor _       => some "major"
+  | .both a b            => costReturnMajorKind a <|> costReturnMajorKind b
+  | .either a b          => costReturnMajorKind a <|> costReturnMajorKind b
+  | _                    => none
+
+private def costSacrificeCount : CardCost → Nat
+  | .sacrificeImprovements n => n
+  | .both a b                => costSacrificeCount a + costSacrificeCount b
+  | .either a b              => Nat.max (costSacrificeCount a) (costSacrificeCount b)
+  | _                        => 0
+
 /-- カードカタログ公開エントリ（公式説明全文は含めない構造化メタデータ） -/
 structure CardCatalogEntry where
-  id           : CardId
-  deck         : DeckId
-  kind         : CardKind
-  nameJa       : String
-  nameEn       : String
-  minPlayers   : Nat
-  basePoints   : Int
-  passLeft     : Bool
-  hasBreadIcon : Bool
-  hasPanIcon   : Bool
-  isOven       : Bool
+  id              : CardId
+  deck            : DeckId
+  kind            : CardKind
+  nameJa          : String
+  nameEn          : String
+  minPlayers      : Nat
+  basePoints      : Int
+  passLeft        : Bool
+  hasBreadIcon    : Bool
+  hasPanIcon      : Bool
+  isOven          : Bool
+  bakeSpec        : Option (Option Nat × Nat) := none
+  cookRates       : List (CookItem × Nat) := []
+  hasEitherCost   : Bool := false
+  returnMajorKind : Option String := none
+  sacrificeCount  : Nat := 0
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 登録済み全カードの公開カタログを構築する -/
 def cardCatalog : List CardCatalogEntry :=
   registeredCards.map fun s =>
-    { id           := s.id
-      deck         := s.deck
-      kind         := s.kind
-      nameJa       := s.nameJa
-      nameEn       := s.nameEn
-      minPlayers   := s.minPlayers
-      basePoints   := s.basePoints
-      passLeft     := s.passLeft
-      hasBreadIcon := s.hasBreadIcon
-      hasPanIcon   := s.hasPanIcon
-      isOven       := s.isOven }
+    { id              := s.id
+      deck            := s.deck
+      kind            := s.kind
+      nameJa          := s.nameJa
+      nameEn          := s.nameEn
+      minPlayers      := s.minPlayers
+      basePoints      := s.basePoints
+      passLeft        := s.passLeft
+      hasBreadIcon    := s.hasBreadIcon
+      hasPanIcon      := s.hasPanIcon
+      isOven          := s.isOven
+      bakeSpec        := s.bakeSpec
+      cookRates       := s.cookRates
+      hasEitherCost   := costHasEither s.cost
+      returnMajorKind := costReturnMajorKind s.cost
+      sacrificeCount  := costSacrificeCount s.cost }
 
 /-- JSON CLI / RPC リクエスト種別 -/
 inductive CliRequest where
