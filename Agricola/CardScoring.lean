@@ -150,7 +150,31 @@ def cardEndgameBonus (p : PlayerState) : Int :=
     if p.hasCard 146 then (p.livestock.sheep / 3 : Int) else 0
   let pelts : Int :=
     if p.hasCard 339 then (p.getCardCounter 339 "peltsFood" : Int) else 0
-  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps + hideFarmer + milkingHand + brewery + sawmill + strongbox + milkingStool + horse + mansion + loom + pelts
+  let basinMaker : Int :=
+    if p.hasCard 273 then
+      let k := p.getCardCounter 273 "woodStored"
+      if k == 0 then 0 else ((k - (k + 2) / 3) : Int)
+    else 0
+  let organicFarmer : Int :=
+    if p.hasCard 274 then
+      let forestBonus : Nat := if p.hasCard 145 && p.livestock.boar ≥ 1 then 1 else 0
+      let totalAnim := p.livestock.sheep + p.livestock.boar + p.livestock.cattle
+      let mods := p.capacityMods
+      let qualPastures := p.farm.pastures.foldl (fun acc pi =>
+        let effCap := (if mods.smallholderActive && pi.capacity == 2 then 3 else pi.capacity) + 2 * mods.drinkingTroughCount
+        if effCap ≥ 4 then acc + 1 else acc) 0
+      let remAnim := totalAnim - forestBonus
+      ((forestBonus + Nat.min qualPastures remAnim) : Int)
+    else 0
+  let tanner : Int :=
+    if p.hasCard 280 then
+      let b := p.getCardCounter 280 "tannerBoar"
+      let c := p.getCardCounter 280 "tannerCattle"
+      let bPts : Int := if b ≥ 6 then 3 else if b ≥ 4 then 2 else if b ≥ 2 then 1 else 0
+      let cPts : Int := if c ≥ 4 then 3 else if c ≥ 3 then 2 else if c ≥ 2 then 1 else 0
+      bPts + cPts
+    else 0
+  halfTimbered + manger + clogs + brushMaker + yeoman + chief + chiefsDaughter + tutor + woodenHutBuilder + lordOfTheManor + braggart + tenantFarmer + rake + schnaps + hideFarmer + milkingHand + brewery + sawmill + strongbox + milkingStool + horse + mansion + loom + pelts + basinMaker + organicFarmer + tanner
 
 /-- 家畜の餌 (No.101): 得点計算直前に所有済みの家畜種ごとに収容可能な範囲で最大+1頭（全6順から得点最大を採用） -/
 private def bestAnimalFeedLivestock (p : PlayerState) : Livestock :=
@@ -225,7 +249,26 @@ def PlayerState.scoreSummaryInGame (p : PlayerState) (allPlayers : Array PlayerS
     else 0
   let churchWarden : Int :=
     if allPlayers.any (·.hasCard 227) && p.r14WorkersPlaced ≥ 5 then 3 else 0
-  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus + villageElder + churchWarden }
+  let constable : Int :=
+    if allPlayers.any (·.hasCard 276) then
+      let effBegging :=
+        if p.hasCard 153 then p.beggingCards - Nat.min p.beggingCards 2 else p.beggingCards
+      let effUnused :=
+        if p.hasCard 236 then p.farm.unusedCount - Nat.min p.farm.unusedCount p.supply.food else p.farm.unusedCount
+      let s := mkScoreSummary p.farm p.supply p.livestock p.familyMembers effBegging 0 0
+      let noNeg :=
+        scoreFields s.fields ≥ 0 &&
+        scorePastures s.pastures ≥ 0 &&
+        scoreGrainOrSheep s.grain ≥ 0 &&
+        scoreVegetables s.vegetable ≥ 0 &&
+        scoreGrainOrSheep s.sheep ≥ 0 &&
+        scoreBoar s.boar ≥ 0 &&
+        scoreCattle s.cattle ≥ 0 &&
+        effUnused == 0 &&
+        effBegging == 0
+      if noNeg then 5 else 0
+    else 0
+  { base with bonusPoints := base.bonusPoints + estateMgr + reeve + roadBonus + villageElder + churchWarden + constable }
 
 /-- プレイヤーの現在得点を計算する -/
 def PlayerState.score (p : PlayerState) : Int :=

@@ -182,12 +182,34 @@ structure MajorPurchase where
   upgradeFrom   : Option MajorImprovementId := none
   immediateBake : List (MajorImprovementId × Nat) := []
   discountRes   : Option Resource := none
+  discountRes2  : List Resource := []
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 小さい進歩プレイオプション -/
 structure MinorPlay where
   cardId  : CardId
   payment : CostPayment := {}
+  deriving Repr, BEq, Inhabited, ToJson, FromJson
+
+/-- ワーカー配置時の追加オプション -/
+inductive PlacementOption where
+  | none
+  | plowField (coord : Coord) (extraCoords : List Coord := [])
+  | buildRoomsAndStables (rooms : List Coord) (stables : List Coord) (clayForReed : Nat := 0) (useClaySupports : Bool := false)
+  | build1RoomOrFood (room : Option Coord) (clayForReed : Nat := 0) (useClaySupports : Bool := false)
+  | buildFences (edges : List FenceEdge)
+  | animalMarket (choice : Animal)
+  | familyGrowth
+  | familyAndMinor (minor : Option MinorPlay := none) (majorAsMinor : Option MajorPurchase := none)
+  | playOccupation (cardId : CardId) (payment : CostPayment := {})
+  | playMinor (play : MinorPlay)
+  | startingPlayer (minor : Option MinorPlay := none) (majorAsMinor : Option MajorPurchase := none)
+  | buyMajor (purchase : MajorPurchase)
+  | sowAndBake (sows : List (Coord × CropKind)) (bakes : List (MajorImprovementId × Nat)) (sowCards : List CardId := []) (cardBakes : List (CardId × Nat) := []) (serfTradeToVeg : Bool := false)
+  | plowAndSow (plow : Option Coord) (sows : List (Coord × CropKind)) (sowCards : List CardId := []) (extraPlows : List Coord := [])
+  | renovateAndMajor (purchase : Option MajorPurchase := none) (clayForReed : Nat := 0) (skipToStone : Bool := false)
+  | renovateAndMinor (play : MinorPlay) (clayForReed : Nat := 0) (skipToStone : Bool := false)
+  | renovateAndFences (fences : List FenceEdge := []) (clayForReed : Nat := 0) (skipToStone : Bool := false)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 割り込み選択（`PendingChoice`）の選択肢 -/
@@ -218,6 +240,9 @@ inductive ChoiceOption where
   | takeClayOrPoints (takePoints : Bool)
   | takeFoodOrPoints (takePoints : Bool)
   | buyResourceFrom (seller : PlayerId) (res : Resource) (amount : Nat) (foodCost : Nat)
+  | pieceworkerBuy (res : Resource)
+  | wetNurseGrow (count : Nat)
+  | acrobatMove (space : ActionSpaceId) (opt : PlacementOption := .none)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 自分または他家のアクションで発生する割り込みプロンプト -/
@@ -253,6 +278,7 @@ structure GameState where
   feedingQueue          : List PlayerId := []
   feedingQueueActive    : Bool := false
   pendingRoundEnd       : Bool := false
+  pendingWorkEnd        : Bool := false
   cornProfiteerPending  : Option PlayerId := none
   roundFirstReedTaken   : Bool := false
   roundFirstStoneTaken  : Bool := false
@@ -342,6 +368,7 @@ inductive CardAbilityArg where
   | activateLasso
   | cornProfiteer
   | placePeltsFood (count : Nat)
+  | placeBasinWood (count : Nat)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- 収穫フェーズ各1回発動できるカード能力の引数 -/
@@ -354,27 +381,6 @@ inductive HarvestCardArg where
   | harvestHelper (target : PlayerId) (coord : Coord)
   | cabinetmaker (planeExtraWood : Bool := false)
   | sawmill (planeExtraWood : Bool := false)
-  deriving Repr, BEq, Inhabited, ToJson, FromJson
-
-/-- ワーカー配置時の追加オプション -/
-inductive PlacementOption where
-  | none
-  | plowField (coord : Coord) (extraCoords : List Coord := [])
-  | buildRoomsAndStables (rooms : List Coord) (stables : List Coord) (clayForReed : Nat := 0) (useClaySupports : Bool := false)
-  | build1RoomOrFood (room : Option Coord) (clayForReed : Nat := 0) (useClaySupports : Bool := false)
-  | buildFences (edges : List FenceEdge)
-  | animalMarket (choice : Animal)
-  | familyGrowth
-  | familyAndMinor (minor : Option MinorPlay := none) (majorAsMinor : Option MajorPurchase := none)
-  | playOccupation (cardId : CardId) (payment : CostPayment := {})
-  | playMinor (play : MinorPlay)
-  | startingPlayer (minor : Option MinorPlay := none) (majorAsMinor : Option MajorPurchase := none)
-  | buyMajor (purchase : MajorPurchase)
-  | sowAndBake (sows : List (Coord × CropKind)) (bakes : List (MajorImprovementId × Nat)) (sowCards : List CardId := []) (cardBakes : List (CardId × Nat) := [])
-  | plowAndSow (plow : Option Coord) (sows : List (Coord × CropKind)) (sowCards : List CardId := []) (extraPlows : List Coord := [])
-  | renovateAndMajor (purchase : Option MajorPurchase := none) (clayForReed : Nat := 0) (skipToStone : Bool := false)
-  | renovateAndMinor (play : MinorPlay) (clayForReed : Nat := 0) (skipToStone : Bool := false)
-  | renovateAndFences (fences : List FenceEdge := []) (clayForReed : Nat := 0) (skipToStone : Bool := false)
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- プレイヤーがエンジンに送るアクション -/

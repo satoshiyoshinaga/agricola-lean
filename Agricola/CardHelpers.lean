@@ -267,11 +267,20 @@ def applyPanBonuses (p : PlayerState) (isVegetable : Bool) (count : Nat) : Playe
     crockPendingItem := pending' }
 
 
-/-- 調理場・かまど・毛皮 (No.339) 用の家畜カウント加算 -/
-private def bumpPeltsIfOwned (p : PlayerState) (count : Nat) : PlayerState :=
-  if p.hasCard 339 then
+/-- 調理場・かまど・毛皮 (No.339) / 骨細工 (No.273) / 革なめし工 (No.280) 用の家畜カウント加算 -/
+private def bumpSlaughterCounters (p : PlayerState) (anim : Animal) (count : Nat) : PlayerState :=
+  let p1 := if p.hasCard 339 then
     p.setCardCounter 339 "peltsAvailable" (p.getCardCounter 339 "peltsAvailable" + count)
   else p
+  let p2 := if anim == .boar && p1.hasCard 273 then
+    p1.setCardCounter 273 "boarSlots" (p1.getCardCounter 273 "boarSlots" + 2 * count)
+  else p1
+  let p3 := if anim == .boar && p2.hasCard 280 then
+    p2.setCardCounter 280 "tannerBoar" (p2.getCardCounter 280 "tannerBoar" + count)
+  else p2
+  if anim == .cattle && p3.hasCard 280 then
+    p3.setCardCounter 280 "tannerCattle" (p3.getCardCounter 280 "tannerCattle" + count)
+  else p3
 
 /-- いつでも食料変換の適用 -/
 def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) :
@@ -314,9 +323,9 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
     | .sheep =>
       if p.livestock.sheep < count then
         throw (.insufficientResources s!"need {count} sheep, have {p.livestock.sheep}")
-      pure (bumpPeltsIfOwned (applyPanBonuses { p with
+      pure (bumpSlaughterCounters (applyPanBonuses { p with
         livestock := { p.livestock with sheep := p.livestock.sheep - count }
-        supply := p.supply.add .food (count * rate) } false count) count)
+        supply := p.supply.add .food (count * rate) } false count) .sheep count)
     | .boar =>
       if p.livestock.boar < count then
         throw (.insufficientResources s!"need {count} boar, have {p.livestock.boar}")
@@ -326,13 +335,13 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
       let p2 := if p1.hasCard 156 then
         p1.setCardCounter 156 "boarCount" (p1.getCardCounter 156 "boarCount" + count)
       else p1
-      pure (bumpPeltsIfOwned (applyPanBonuses p2 false count) count)
+      pure (bumpSlaughterCounters (applyPanBonuses p2 false count) .boar count)
     | .cattle =>
       if p.livestock.cattle < count then
         throw (.insufficientResources s!"need {count} cattle, have {p.livestock.cattle}")
-      pure (bumpPeltsIfOwned (applyPanBonuses { p with
+      pure (bumpSlaughterCounters (applyPanBonuses { p with
         livestock := { p.livestock with cattle := p.livestock.cattle - count }
-        supply := p.supply.add .food (count * rate) } false count) count)
+        supply := p.supply.add .food (count * rate) } false count) .cattle count)
   | .cookCard cid item =>
     if !p.hasCard cid then
       throw (.insufficientResources s!"player does not have card {cid} in play")
@@ -369,7 +378,11 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
           livestock := { p.livestock with cattle := p.livestock.cattle - count }
           supply := p.supply.add .food (count * rate) }
     pure (let pOut := if spec.hasPanIcon then applyPanBonuses pCooked (item == .vegetable) count else pCooked
-          if item == .vegetable then pOut else bumpPeltsIfOwned pOut count)
+          match item with
+          | .sheep  => bumpSlaughterCounters pOut .sheep count
+          | .boar   => bumpSlaughterCounters pOut .boar count
+          | .cattle => bumpSlaughterCounters pOut .cattle count
+          | .vegetable => pOut)
   | .turnerWood =>
     if !p.hasCard 158 then
       throw (.insufficientResources "player does not have Turner (No.158) in play")
@@ -384,22 +397,22 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
     match item with
     | .sheep =>
       if p.livestock.sheep < count then throw (.insufficientResources s!"need {count} sheep for Meat-seller")
-      pure (bumpPeltsIfOwned { p with
+      pure (bumpSlaughterCounters { p with
         livestock := { p.livestock with sheep := p.livestock.sheep - count }
-        supply := p.supply.add .food (count * 2) } count)
+        supply := p.supply.add .food (count * 2) } .sheep count)
     | .boar =>
       if p.livestock.boar < count then throw (.insufficientResources s!"need {count} boar for Meat-seller")
       let p1 := { p with
         livestock := { p.livestock with boar := p.livestock.boar - count }
         supply := p.supply.add .food (count * 3) }
-      pure (bumpPeltsIfOwned (if p1.hasCard 156 then
+      pure (bumpSlaughterCounters (if p1.hasCard 156 then
         p1.setCardCounter 156 "boarCount" (p1.getCardCounter 156 "boarCount" + count)
-      else p1) count)
+      else p1) .boar count)
     | .cattle =>
       if p.livestock.cattle < count then throw (.insufficientResources s!"need {count} cattle for Meat-seller")
-      pure (bumpPeltsIfOwned { p with
+      pure (bumpSlaughterCounters { p with
         livestock := { p.livestock with cattle := p.livestock.cattle - count }
-        supply := p.supply.add .food (count * 4) } count)
+        supply := p.supply.add .food (count * 4) } .cattle count)
     | .vegetable =>
       throw (.invalidOption "Meat-seller (No.162) only converts livestock")
   | .quarrymanStone =>
@@ -414,14 +427,14 @@ def applyFoodConversion (p : PlayerState) (conv : FoodConversion) (count : Nat) 
     match item with
     | .sheep =>
       if p.livestock.sheep < count then throw (.insufficientResources s!"need {count} sheep for Butcher")
-      pure (bumpPeltsIfOwned { p with livestock := { p.livestock with sheep := p.livestock.sheep - count }, supply := p.supply.add .food count } count)
+      pure (bumpSlaughterCounters { p with livestock := { p.livestock with sheep := p.livestock.sheep - count }, supply := p.supply.add .food count } .sheep count)
     | .boar =>
       if p.livestock.boar < count then throw (.insufficientResources s!"need {count} boar for Butcher")
       let p1 := { p with livestock := { p.livestock with boar := p.livestock.boar - count }, supply := p.supply.add .food (count * 2) }
-      pure (bumpPeltsIfOwned (if p1.hasCard 156 then p1.setCardCounter 156 "boarCount" (p1.getCardCounter 156 "boarCount" + count) else p1) count)
+      pure (bumpSlaughterCounters (if p1.hasCard 156 then p1.setCardCounter 156 "boarCount" (p1.getCardCounter 156 "boarCount" + count) else p1) .boar count)
     | .cattle =>
       if p.livestock.cattle < count then throw (.insufficientResources s!"need {count} cattle for Butcher")
-      pure (bumpPeltsIfOwned { p with livestock := { p.livestock with cattle := p.livestock.cattle - count }, supply := p.supply.add .food (count * 3) } count)
+      pure (bumpSlaughterCounters { p with livestock := { p.livestock with cattle := p.livestock.cattle - count }, supply := p.supply.add .food (count * 3) } .cattle count)
     | .vegetable =>
       throw (.invalidOption "Butcher (No.247) only converts livestock")
 

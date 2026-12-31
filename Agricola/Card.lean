@@ -71,6 +71,8 @@ structure CostPayment where
   sacrificed    : List EquipmentRef := []
   /-- 任意資材1つ割引時の指定資材（パン焼き桶 No.15 等） -/
   discountRes   : Option Resource := none
+  /-- ぶらつき学生 (No.275) によるランダム職業プレイ指定 -/
+  usePerpetualStudent : Bool := false
   deriving Repr, BEq, Inhabited, ToJson, FromJson
 
 /-- カード上の仮想畑スロット（マメ畑・レタス畑・カブ畑・雑木林・林務官・平地など） -/
